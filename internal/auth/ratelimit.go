@@ -234,6 +234,15 @@ func ClientIPWithHops(r *http.Request, trustProxy bool, trustedHops int) string 
 	}
 
 	if trustProxy {
+		// Trên Render (chạy sau Cloudflare), edge proxy ghi đè CF-Connecting-IP và True-Client-IP
+		// bằng đúng 1 IP thật của client, không bị ảnh hưởng bởi X-Forwarded-For giả mạo hay
+		// IP load balancer nội bộ xoay vòng ở cuối chuỗi X-Forwarded-For.
+		for _, headerName := range []string{"CF-Connecting-IP", "True-Client-IP"} {
+			if ip, ok := parseSingleIP(r.Header.Get(headerName)); ok {
+				return ip
+			}
+		}
+
 		ips := parseForwardedIPs(r.Header.Values("X-Forwarded-For"))
 		if len(ips) > 0 {
 			idx := len(ips) - trustedHops
@@ -245,6 +254,18 @@ func ClientIPWithHops(r *http.Request, trustProxy bool, trustedHops int) string 
 	}
 
 	return extractRemoteIP(r.RemoteAddr)
+}
+
+func parseSingleIP(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false
+	}
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return "", false
+	}
+	return addr.Unmap().String(), true
 }
 
 func parseForwardedIPs(headerValues []string) []string {

@@ -127,20 +127,42 @@ func TestLoginLimiter_PeriodicMemoryCleanup(t *testing.T) {
 
 func TestClientIP_SpoofedXForwardedForProtection(t *testing.T) {
 	tests := []struct {
-		name        string
-		remoteAddr  string
-		xffHeaders  []string
-		trustProxy  bool
-		trustedHops int
-		wantIP      string
+		name           string
+		remoteAddr     string
+		xffHeaders     []string
+		cfConnectingIP string
+		trueClientIP   string
+		trustProxy     bool
+		trustedHops    int
+		wantIP         string
 	}{
 		{
-			name:        "trustProxy=false bỏ qua hoàn toàn X-Forwarded-For giả mạo",
-			remoteAddr:  "192.0.2.50:54321",
-			xffHeaders:  []string{"1.2.3.4"},
-			trustProxy:  false,
-			trustedHops: 1,
-			wantIP:      "192.0.2.50",
+			name:           "trustProxy=false bỏ qua hoàn toàn X-Forwarded-For, CF-Connecting-IP và True-Client-IP giả mạo",
+			remoteAddr:     "192.0.2.50:54321",
+			xffHeaders:     []string{"1.2.3.4"},
+			cfConnectingIP: "9.9.9.9",
+			trueClientIP:   "8.8.8.8",
+			trustProxy:     false,
+			trustedHops:    1,
+			wantIP:         "192.0.2.50",
+		},
+		{
+			name:           "trustProxy=true trên Render/Cloudflare ưu tiên CF-Connecting-IP bất chấp XFF giả và LB nội bộ xoay vòng",
+			remoteAddr:     "10.0.0.1:443",
+			xffHeaders:     []string{"1.2.3.4, 203.0.113.77, 172.71.195.123, 10.226.90.65"},
+			cfConnectingIP: "203.0.113.77",
+			trustProxy:     true,
+			trustedHops:    1,
+			wantIP:         "203.0.113.77",
+		},
+		{
+			name:         "trustProxy=true hỗ trợ True-Client-IP khi không có CF-Connecting-IP",
+			remoteAddr:   "10.0.0.1:443",
+			xffHeaders:   []string{"1.2.3.4, 10.226.90.65"},
+			trueClientIP: "203.0.113.66",
+			trustProxy:   true,
+			trustedHops:  1,
+			wantIP:       "203.0.113.66",
 		},
 		{
 			name:        "trustProxy=true chống giả mạo XFF ở đầu chuỗi (chọn mục bên phải do proxy gắn)",
@@ -190,6 +212,12 @@ func TestClientIP_SpoofedXForwardedForProtection(t *testing.T) {
 			req.RemoteAddr = tc.remoteAddr
 			for _, h := range tc.xffHeaders {
 				req.Header.Add("X-Forwarded-For", h)
+			}
+			if tc.cfConnectingIP != "" {
+				req.Header.Set("CF-Connecting-IP", tc.cfConnectingIP)
+			}
+			if tc.trueClientIP != "" {
+				req.Header.Set("True-Client-IP", tc.trueClientIP)
 			}
 
 			var got string

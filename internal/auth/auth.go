@@ -124,6 +124,7 @@ func (s *Service) Login(ctx context.Context, clientIP, rawUsername, password str
 		// Chạy băm giả cùng số vòng PBKDF2 để không lộ việc username có tồn tại hay không qua độ trễ.
 		_ = verifyPasswordWithIterations(password, dummyPasswordHashHex, dummyPasswordSaltHex, s.iterations)
 		s.limiter.RecordLoginFailure(username)
+		s.logger.Warn("đăng nhập thất bại", "action", "auth.login", "username", username, "ip", clientIP)
 		return "", model.User{}, ErrInvalidCredentials
 	}
 	if err != nil {

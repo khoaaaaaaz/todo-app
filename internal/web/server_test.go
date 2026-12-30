@@ -584,15 +584,18 @@ func TestWeb_LoginRateLimitIgnoresSpoofedXFF(t *testing.T) {
 		t.Fatalf("NewServer() lỗi = %v", err)
 	}
 
-	// AUTH-08: kẻ tấn công đổi IP giả ở đầu X-Forwarded-For mỗi lần, nhưng proxy gắn IP thật ở cuối -> lần thứ 3 phải nhận 429
+	// AUTH-08 / PROD-05: giả lập Render+Cloudflare — kẻ tấn công đổi IP giả ở đầu X-Forwarded-For
+	// và Render xoay vòng IP load balancer nội bộ ở cuối X-Forwarded-For, nhưng CF-Connecting-IP cố định -> lần 3 vẫn nhận 429
 	const realClientIP = "203.0.113.55"
+	lbIPs := []string{"10.226.90.11", "10.226.90.22", "10.226.90.33"}
 	for i, spoofed := range []string{"1.1.1.1", "2.2.2.2", "3.3.3.3"} {
 		form := url.Values{"username": {"nobody"}, "password": {"wrongpass"}}
 		req := httptest.NewRequest(http.MethodPost, "http://example.com/login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
 		req.Header.Set("Origin", "http://example.com")
-		req.Header.Set("X-Forwarded-For", spoofed+", "+realClientIP)
+		req.Header.Set("CF-Connecting-IP", realClientIP)
+		req.Header.Set("X-Forwarded-For", spoofed+", "+realClientIP+", 172.71.195.123, "+lbIPs[i])
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 
@@ -600,7 +603,7 @@ func TestWeb_LoginRateLimitIgnoresSpoofedXFF(t *testing.T) {
 			t.Fatalf("lần %d status = %d; mong muốn 401", i+1, rec.Code)
 		}
 		if i == 2 && rec.Code != http.StatusTooManyRequests {
-			t.Errorf("lần thứ 3 dù đổi X-Forwarded-For giả vẫn phải bị chặn 429, nhận %d", rec.Code)
+			t.Errorf("lần thứ 3 dù đổi X-Forwarded-For giả và LB xoay vòng vẫn phải bị chặn 429, nhận %d", rec.Code)
 		}
 	}
 }
