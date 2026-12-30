@@ -13,15 +13,65 @@
 </div>
 
 <div class="detail-layout">
-  <div class="card">
-    <span class="section-label">Summary</span>
-    <p class="detail-summary">{{.Task.Summary}}</p>
-    <span class="section-label">Detail</span>
-    {{if .Task.Detail}}
-    <p class="detail-body">{{.Task.Detail}}</p>
-    {{else}}
-    <p class="detail-body empty-text">Chưa có mô tả chi tiết.</p>
-    {{end}}
+  <div class="detail-main">
+    <div class="card">
+      <span class="section-label">Summary</span>
+      <p class="detail-summary">{{.Task.Summary}}</p>
+      <span class="section-label">Detail</span>
+      {{if .Task.Detail}}
+      <p class="detail-body">{{.Task.Detail}}</p>
+      {{else}}
+      <p class="detail-body empty-text">Chưa có mô tả chi tiết.</p>
+      {{end}}
+    </div>
+
+    <div class="card">
+      <div class="att-section-head">
+        <h2 class="card-title att-card-heading">File đính kèm</h2>
+        <span class="att-counter">{{len .Attachments}} tệp</span>
+      </div>
+      {{if .Attachments}}
+      <div class="att-grid">
+        {{range .Attachments}}
+        <div class="att-card">
+          {{if .IsImage}}
+          <a class="att-thumb-link" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="Bấm để xem ảnh lớn">
+            <img class="att-thumb" src="/attachments/{{.ID}}" alt="{{.Filename}}" loading="lazy">
+          </a>
+          {{else}}
+          <span class="att-icon {{attIconClass .FileBadge}}" aria-hidden="true">{{.FileBadge}}</span>
+          {{end}}
+          <div class="att-info">
+            {{if .IsImage}}
+            <a class="att-name" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="{{.Filename}}">{{.Filename}}</a>
+            {{else if .IsPDF}}
+            <a class="att-name" href="/attachments/{{.ID}}" target="_blank" rel="noopener" title="{{.Filename}}">{{.Filename}}</a>
+            {{else}}
+            <a class="att-name" href="/attachments/{{.ID}}?download=1" title="{{.Filename}}">{{.Filename}}</a>
+            {{end}}
+            <div class="att-meta">
+              <span>{{.HumanSize}}</span>
+              {{if .UploadedBy}}
+              <span class="att-dot" aria-hidden="true">·</span>
+              <span>{{.UploadedBy}}</span>
+              {{end}}
+            </div>
+          </div>
+          <div class="att-card-actions">
+            {{if .IsImage}}
+            <button type="button" class="att-action-btn" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}">Xem</button>
+            {{else if .IsPDF}}
+            <a class="att-action-btn" href="/attachments/{{.ID}}" target="_blank" rel="noopener">Xem</a>
+            {{end}}
+            <a class="att-action-btn att-action-primary" href="/attachments/{{.ID}}?download=1">Tải xuống</a>
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{else}}
+      <p class="empty-text att-empty">Chưa có tệp đính kèm.</p>
+      {{end}}
+    </div>
   </div>
 
   <div class="card">

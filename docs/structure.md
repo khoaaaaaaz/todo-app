@@ -48,7 +48,9 @@ todo-app/
     │   ├── xlsx.go             # Xuất .xlsx chuẩn OOXML thuần Go (archive/zip, inlineStr, SanitizeXML10, HTTP handler)
     │   └── xlsx_test.go        # Unit test zip.NewReader, xml.Unmarshal, tiếng Việt, ký tự điều khiển, header tải file
     ├── model/
-    │   ├── errors.go           # 5 sentinel errors tiếng Việt (ErrNotFound, ErrForbidden, ErrConflict, ErrLimit, ErrInvalidInput)
+    │   ├── attachment.go       # Struct Attachment (json:"-" cho Data), MaxAttachmentSize (5 MiB), MaxAttachmentsPerTask (5), SanitizeFilename, ValidateAttachment (magic bytes)
+    │   ├── attachment_test.go  # Unit test đủ định dạng hợp lệ, chống giả mạo đuôi, giới hạn 5 MiB, sanitize tên tệp
+    │   ├── errors.go           # 8 sentinel errors tiếng Việt (thêm ErrFileTooLarge, ErrUnsupportedFileType, ErrTooManyAttachments)
     │   ├── filter.go           # Bộ lọc Task (Date, Requester, Department, Status, Module tiếng Việt không phân biệt hoa thường)
     │   ├── filter_test.go      # Unit test Filter.Validate và Filter.Match
     │   ├── task.go             # Struct Task (gồm Requester, Department), Status (6 giá trị), DateLayout, Validate, NewID
@@ -59,12 +61,14 @@ todo-app/
     │   ├── task_service.go     # Tầng nghiệp vụ: phân quyền theo actor, múi giờ VN (time/tzdata), mặc định, audit log
     │   └── task_service_test.go# Unit test bằng mockStorage trong RAM (RBAC, UTC+7, lỗi, concurrency)
     └── storage/
-        ├── db.go                   # OpenDB (rẽ nhánh SQLite local / Turso libSQL) & Migrate dùng embed.FS
-        ├── db_test.go              # Unit test OpenDB, PRAGMA, idempotent migration, DSN builder
-        ├── storage.go              # Interface Storage (Add, Get, Update, Delete, List)
-        ├── sqlite_storage.go       # Triển khai SQLiteStorage (transaction, counter 999, Optimistic Locking, Filter VN)
-        ├── sqlite_storage_test.go  # Unit test đầy đủ 5 hàm trên SQLite cục bộ (t.TempDir)
-        ├── turso_test.go           # Test tích hợp trên Turso thật (tự t.Skip khi không có APP_TEST_DB_URL/TOKEN)
+        ├── attachment_storage.go      # Lưu/đọc đính kèm nguyên tử 1 transaction (AddWithAttachments, UpdateWithAttachments, ListAttachments không đọc data, GetAttachment, CountAttachmentsByTask)
+        ├── attachment_storage_test.go # Unit test rollback, giới hạn 5 tệp, chống xóa chéo, Optimistic Locking, ON DELETE CASCADE
+        ├── db.go                      # OpenDB (rẽ nhánh SQLite local / Turso libSQL) & Migrate dùng embed.FS
+        ├── db_test.go                 # Unit test OpenDB, PRAGMA, idempotent migration, nâng cấp 001 -> 002 không mất dữ liệu
+        ├── storage.go                 # Interface Storage & AttachmentStorage
+        ├── sqlite_storage.go          # Triển khai SQLiteStorage (uỷ quyền Add/Update cho hàm nguyên tử, Filter VN)
+        ├── sqlite_storage_test.go     # Unit test đầy đủ 5 hàm trên SQLite cục bộ (t.TempDir)
+        ├── turso_test.go              # Test tích hợp trên Turso thật gồm tệp đúng 5 MiB (tự t.Skip khi không có APP_TEST_DB_URL/TOKEN)
         └── migrations/
             ├── 001_init.sql                              # Khởi tạo bảng tasks, counters, users, sessions và index
             └── 002_requester_department_attachments.sql  # Thêm cột requester, department và bảng task_attachments (ON DELETE CASCADE)
@@ -77,8 +81,8 @@ todo-app/
         ├── server_test.go          # Test tích hợp httptest: login, 403/404/409, PRG 303, flash 1 lần, SSE, CSRF, đủ 3 vai trò
         ├── templates.go            # Nhúng embed.FS (templates/*.html, static/*), buffered render, FuncMap
         ├── static/
-        │   ├── app.js              # Client SSE gọn nhẹ (CSP 'self') tự làm mới bảng /tasks tại chỗ khi có thay đổi
-        │   └── style.css           # CSS responsive thuần (không phụ thuộc CDN ngoài)
+        │   ├── app.js              # Client SSE + uploader đính kèm kiểu Teams (DataTransfer, kéo-thả, đánh dấu xóa hoàn tác) + Lightbox phóng to ảnh (CSP 'self')
+        │   └── style.css           # CSS responsive thuần + thẻ đính kèm Teams + Lightbox (không phụ thuộc CDN ngoài)
         └── templates/              # 9 template HTML (layout, login, tasks_list, detail, form, delete, password, users, error)
 ```
 
@@ -117,8 +121,8 @@ todo-app/
 ### `internal/web`
 * `templates.go` + `templates/` + `static/style.css`: Nhúng toàn bộ HTML/CSS vào binary qua `embed.FS`, tự động chống XSS bằng `html/template`, cắt cột `Detail` theo `rune` (`truncateRunes`), hiển thị đủ 10 cột (`ID`, `Date`, `Người yêu cầu`, `Phòng ban`, `Module`, `Summary`, `Detail`, `Status`, `PIC`, `Updated Date`), và đệm đầu ra qua `bytes.Buffer` trước khi gửi HTTP.
 * `middleware.go`: Middleware `requireAuth`, `requireAdmin` và bảo vệ CSRF bằng `http.CrossOriginProtection` chuẩn Go.
-* `server.go` + `handlers.go`: Routing theo method trên `http.ServeMux`, áp dụng PRG (`303 See Other`) sau mọi `POST` thành công, trả đúng mã lỗi `400/401/403/404/409/429/500`, không lộ lỗi SQL ra trình duyệt, và gắn mặc định `GET /tasks/export` tới `internal/export`.
-* `server_test.go`: Bộ kiểm thử tích hợp end-to-end bằng `net/http/httptest` cho cả 3 vai trò (`viewer`, `member`, `admin`), CSRF, PRG `303`, Optimistic Locking `409`, đổi mật khẩu và tải file `.xlsx`.
+* `server.go` + `handlers.go`: Routing theo method trên `http.ServeMux`, áp dụng PRG (`303 See Other`) sau mọi `POST` thành công, hỗ trợ `multipart/form-data` (nhiều tệp + `remove_attachment` lưu nguyên tử cùng việc, nới timeout qua `http.ResponseController`), `GET /attachments/{id}` (`inline` cho ảnh/PDF, `attachment` cho Word/Excel & `?download=1`, `nosniff`, tên tệp UTF-8 RFC 5987), trả đúng mã lỗi `400/401/403/404/409/413/429/500`, và gắn mặc định `GET /tasks/export` tới `internal/export`.
+* `server_test.go`: Bộ kiểm thử tích hợp end-to-end bằng `net/http/httptest` cho cả 3 vai trò (`viewer`, `member`, `admin`), CSRF, PRG `303`, Optimistic Locking `409`, upload/preview/download/xóa tệp đính kèm, đổi mật khẩu, SSE và tải file `.xlsx`.
 
 ### `internal/export`
 * Tạo tệp Excel `.xlsx` chuẩn OOXML thuần Go không cần thư viện ngoài bằng `archive/zip` + `encoding/xml` (đủ 5 file XML chuẩn, đủ 10 cột `A`..`J` gồm `Người yêu cầu` và `Phòng ban` ngay sau `Date`).
@@ -126,12 +130,10 @@ todo-app/
 
 ### `cmd/server`
 * Điểm khởi chạy duy nhất lắp ghép toàn bộ `config → storage → service + auth + export → web`.
-* Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
+* Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt `default-src 'self'; img-src 'self' blob:`, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB` mặc định, `26 MiB` riêng cho multipart `/tasks` & `/tasks/{id}/edit`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
 * Hỗ trợ chế độ CLI `-create-admin` (đọc env vars không in/log mật khẩu) và `-backup <file>` (`VACUUM INTO` cho SQLite cục bộ).
 
-## Thành phần dự kiến bổ sung tiếp ở Giai đoạn 2 (`v2.0.0` — Phần 11 → 13, trên nhánh `v2`)
-* `internal/model/attachment.go` & `dashboard.go`: Kiểu dữ liệu `Attachment`, bộ kiểm tra tệp (≤5 MiB/tệp, ≤5 tệp/việc + magic bytes PDF/DOC/DOCX/XLS/XLSX/PNG/JPEG), và `DashboardStats`.
-* `internal/storage/attachment_storage.go`: Lưu/đọc tệp đính kèm trong SQLite / Turso (thêm/sửa việc + thêm/xóa đính kèm nguyên tử trong 1 transaction, tăng `version` & `updated_date`; `ListAttachments` không đọc cột `data`).
+## Thành phần dự kiến bổ sung tiếp ở Giai đoạn 2 (`v2.0.0` — Phần 12 → 13, trên nhánh `v2`)
+* `internal/model/dashboard.go` & `internal/service/task_service.go`: `DashboardStats`, `StatusSummary`, `ModuleStatusRow` và `Dashboard(ctx, actor)` riêng cho `admin`.
 * `internal/web/templates/dashboard.html`: Trang Dashboard thống kê KPI & ma trận `Module × Status` dành riêng cho `admin`.
-* `internal/web/static/app.js` & `style.css`: Nâng cấp thẻ đính kèm kiểu Microsoft Teams (kéo-thả, cộng dồn tệp qua `DataTransfer`, đánh dấu xóa có hoàn tác, ảnh thu nhỏ, hộp thoại xem ảnh Lightbox) và giao diện Business Task App.
-* `cmd/server/main.go`: Giới hạn `26 MiB` riêng cho route multipart `/tasks` & `/tasks/{id}/edit` (giữ `1 MiB` cho các route còn lại), nới timeout upload/download qua `http.ResponseController`, thêm `img-src 'self' blob:` vào CSP.
+* Tinh chỉnh giao diện Business Task App (Todoist/ClickUp), dump/restore Turso kiểm thử migration `002` trước, merge `v2` → `main` và deploy `v2.0.0`.

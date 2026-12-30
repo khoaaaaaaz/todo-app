@@ -82,25 +82,34 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 		Version:     3,
 	}
 
+	sampleAttachments := []model.Attachment{
+		{ID: "att-img", TaskID: sampleTask.ID, Filename: "anh.png", ContentType: "image/png", SizeBytes: 2048, UploadedBy: "boss"},
+		{ID: "att-pdf", TaskID: sampleTask.ID, Filename: "baocao.pdf", ContentType: "application/pdf", SizeBytes: 4096, UploadedBy: "boss"},
+		{ID: "att-xls", TaskID: sampleTask.ID, Filename: "bang.xlsx", ContentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", SizeBytes: 8192, UploadedBy: "boss"},
+	}
+
 	cases := []struct {
 		page string
 		data any
 	}{
 		{page: "login.html", data: loginPageData{pageBase: pageBase{Title: "Đăng nhập", Compact: true}, Username: "khoa"}},
 		{page: "tasks_list.html", data: tasksListPageData{
-			pageBase: pageBase{Title: "Danh sách", User: admin, HasUser: true},
-			Tasks:    []model.Task{sampleTask},
-			Statuses: model.AllStatus(),
+			pageBase:         pageBase{Title: "Danh sách", User: admin, HasUser: true},
+			Tasks:            []model.Task{sampleTask},
+			AttachmentCounts: map[string]int{sampleTask.ID: 3},
+			Statuses:         model.AllStatus(),
 		}},
 		{page: "task_detail.html", data: taskDetailPageData{
-			pageBase: pageBase{Title: "Chi tiết", User: admin, HasUser: true},
-			Task:     sampleTask,
+			pageBase:    pageBase{Title: "Chi tiết", User: admin, HasUser: true},
+			Task:        sampleTask,
+			Attachments: sampleAttachments,
 		}},
 		{page: "task_form.html", data: taskFormPageData{
-			pageBase: pageBase{Title: "Sửa", User: admin, HasUser: true},
-			Task:     sampleTask,
-			Statuses: model.AllStatus(),
-			IsEdit:   true,
+			pageBase:    pageBase{Title: "Sửa", User: admin, HasUser: true},
+			Task:        sampleTask,
+			Attachments: sampleAttachments,
+			Statuses:    model.AllStatus(),
+			IsEdit:      true,
 		}},
 		{page: "task_delete.html", data: taskDetailPageData{
 			pageBase: pageBase{Title: "Xóa", User: admin, HasUser: true},
@@ -157,20 +166,27 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 					}
 					prevIdx = idx
 				}
+				if !strings.Contains(body, `title="3 tệp đính kèm"`) {
+					t.Errorf("tasks_list.html thiếu huy hiệu số tệp đính kèm")
+				}
 			}
 			if tc.page == "task_form.html" {
-				for _, needle := range []string{`name="version" value="3"`, `name="requester"`, `name="department"`} {
+				for _, needle := range []string{`enctype="multipart/form-data"`, `name="version" value="3"`, `name="requester"`, `name="department"`, `name="attachments"`, `name="remove_attachment"`, `data-att-toggle="att-img"`} {
 					if !strings.Contains(body, needle) {
 						t.Errorf("task_form.html thiếu trường bắt buộc %s", needle)
 					}
 				}
 			}
 			if tc.page == "task_detail.html" {
-				for _, needle := range []string{"Nguyễn Văn An", "Phòng Kế Toán"} {
+				for _, needle := range []string{"Nguyễn Văn An", "Phòng Kế Toán", `data-lightbox-src="/attachments/att-img"`, `href="/attachments/att-pdf" target="_blank"`, `href="/attachments/att-xls?download=1"`, `id="att-lightbox"`} {
 					if !strings.Contains(body, needle) {
 						t.Errorf("task_detail.html thiếu thông tin %q", needle)
 					}
 				}
+			}
+			// Đảm bảo không có inline style hay onclick phá vỡ CSP chặt.
+			if strings.Contains(body, " style=") || strings.Contains(body, " onclick=") {
+				t.Errorf("template %s không được dùng inline style hoặc onclick (vi phạm CSP)", tc.page)
 			}
 		})
 	}

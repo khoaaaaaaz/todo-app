@@ -15,3 +15,13 @@ type Storage interface {
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, f model.Filter) ([]model.Task, error)
 }
+
+// AttachmentStorage định nghĩa các thao tác nguyên tử lưu/đọc tệp đính kèm của công việc.
+// Mọi thay đổi công việc và tệp đính kèm đều chạy trong cùng một transaction.
+type AttachmentStorage interface {
+	AddWithAttachments(ctx context.Context, t model.Task, attachments []model.Attachment) (model.Task, error)
+	UpdateWithAttachments(ctx context.Context, t model.Task, add []model.Attachment, removeIDs []string) error
+	ListAttachments(ctx context.Context, taskID string) ([]model.Attachment, error)
+	GetAttachment(ctx context.Context, id string) (model.Attachment, error)
+	CountAttachmentsByTask(ctx context.Context, taskIDs []string) (map[string]int, error)
+}

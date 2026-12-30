@@ -682,6 +682,387 @@ td.cell-actions .actions {
   align-items: start;
 }
 
+.detail-main {
+  min-width: 0;
+}
+
+/* ---------- File đính kèm kiểu Microsoft Teams ---------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.att-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+}
+
+.att-section-head label,
+.att-card-heading {
+  margin: 0;
+}
+
+.att-counter {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+}
+
+.att-counter-full {
+  color: #b45309;
+  background: #fef3c7;
+  border-color: #fde68a;
+}
+
+.att-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.7rem;
+  margin-bottom: 0.85rem;
+}
+
+.att-card {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  transition: border-color 0.15s, background-color 0.15s, opacity 0.15s;
+}
+
+.att-card:hover {
+  border-color: var(--border-strong);
+  background: #fafbff;
+}
+
+.att-card-pending {
+  border-style: dashed;
+  border-color: #a5b4fc;
+  background: #f8faff;
+}
+
+.att-card-marked {
+  opacity: 0.62;
+  background: var(--danger-soft);
+  border-color: #fecaca;
+}
+
+.att-card-marked .att-name {
+  text-decoration: line-through;
+  color: var(--danger);
+}
+
+.att-thumb-link {
+  flex: 0 0 auto;
+  display: block;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.att-thumb {
+  display: block;
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 7px;
+  flex: 0 0 auto;
+}
+
+.att-icon {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.att-icon-pdf { background: #fee2e2; color: #b91c1c; }
+.att-icon-doc { background: #dbeafe; color: #1d4ed8; }
+.att-icon-xls { background: #dcfce7; color: #15803d; }
+.att-icon-img { background: #ede9fe; color: #6d28d9; }
+.att-icon-file { background: #f1f5f9; color: #475569; }
+
+.att-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.att-name {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.att-name:hover {
+  color: var(--primary);
+}
+
+.att-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 0.1rem;
+}
+
+.att-dot {
+  opacity: 0.6;
+}
+
+.att-card-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.att-action-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.att-action-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.att-action-primary {
+  border-color: #c7d2fe;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.att-action-primary:hover {
+  background: #e0e7ff;
+  color: var(--primary-hover);
+}
+
+.att-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.att-remove-btn:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.att-card-marked .att-remove-btn {
+  font-size: 0.78rem;
+  border-color: #fca5a5;
+  background: #ffffff;
+  color: var(--danger);
+}
+
+.att-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 1.25rem 1rem;
+  border: 2px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.att-dropzone:hover,
+.att-dropzone-over {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.att-dropzone-full {
+  opacity: 0.65;
+}
+
+.att-dropzone-icon {
+  color: var(--primary);
+  display: inline-flex;
+}
+
+.att-dropzone-text {
+  font-size: 0.94rem;
+}
+
+.att-browse-link {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.att-dropzone-hint {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.att-client-error {
+  margin-top: 0.6rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.88rem;
+}
+
+.att-empty {
+  margin: 0;
+}
+
+.att-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+/* ---------- Hộp thoại phóng to ảnh (Lightbox) ---------- */
+body.lightbox-open {
+  overflow: hidden;
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.lightbox[hidden] {
+  display: none;
+}
+
+.lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.76);
+  backdrop-filter: blur(4px);
+}
+
+.lightbox-dialog {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: min(960px, 100%);
+  max-height: calc(100vh - 3rem);
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.lightbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.lightbox-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lightbox-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 0 0 auto;
+}
+
+.lightbox-close {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.lightbox-body {
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: #0f172a;
+  overflow: auto;
+}
+
+.lightbox-body img {
+  max-width: 100%;
+  max-height: calc(100vh - 10rem);
+  object-fit: contain;
+  border-radius: 6px;
+}
+
 .detail-summary {
   margin: 0 0 1rem;
   font-size: 1.35rem;
@@ -1027,5 +1408,13 @@ td.cell-actions .actions {
   th,
   td {
     padding: 0.65rem 0.7rem;
+  }
+
+  .att-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lightbox {
+    padding: 0.75rem;
   }
 }

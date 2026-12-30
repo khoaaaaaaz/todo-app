@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -714,4 +715,248 @@ func TestWeb_SSELiveTaskUpdatesAndCleanClose(t *testing.T) {
 	// Gọi env.server.Close() phải đóng luồng SSE sạch sẽ ngay lập tức (phục vụ Graceful Shutdown)
 	env.server.Close()
 	cancel()
+}
+
+type uploadFilePart struct {
+	Filename string
+	Data     []byte
+}
+
+func doMultipartPost(t *testing.T, h http.Handler, path string, fields map[string][]string, files []uploadFilePart, cookie *http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for k, vals := range fields {
+		for _, v := range vals {
+			if err := mw.WriteField(k, v); err != nil {
+				t.Fatalf("WriteField(%q) lỗi = %v", k, err)
+			}
+		}
+	}
+	for _, f := range files {
+		pw, err := mw.CreateFormFile("attachments", f.Filename)
+		if err != nil {
+			t.Fatalf("CreateFormFile(%q) lỗi = %v", f.Filename, err)
+		}
+		if _, err := pw.Write(f.Data); err != nil {
+			t.Fatalf("Write(%q) lỗi = %v", f.Filename, err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatalf("multipart Close() lỗi = %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "http://example.com"+path, &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Origin", "http://example.com")
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func makeSampleXLSXBytes(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range map[string]string{
+		"[Content_Types].xml": "<Types/>",
+		"xl/workbook.xml":     "<workbook/>",
+	} {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("zip create lỗi = %v", err)
+		}
+		_, _ = w.Write([]byte(content))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zip close lỗi = %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestWeb_AttachmentsUploadPreviewDownloadAndRBAC(t *testing.T) {
+	ctx := context.Background()
+	env := setupTestWebEnv(t, nil)
+
+	if _, err := env.authSvc.CreateUser(ctx, env.admin, "khoa", "KhoaPass123", model.RoleMember); err != nil {
+		t.Fatalf("CreateUser(khoa) lỗi = %v", err)
+	}
+	if _, err := env.authSvc.CreateUser(ctx, env.admin, "lan", "LanPass123", model.RoleMember); err != nil {
+		t.Fatalf("CreateUser(lan) lỗi = %v", err)
+	}
+	if _, err := env.authSvc.CreateUser(ctx, env.admin, "xem", "XemPass123", model.RoleViewer); err != nil {
+		t.Fatalf("CreateUser(xem) lỗi = %v", err)
+	}
+
+	khoaCookie := loginViaHTTP(t, env.server, "khoa", "KhoaPass123")
+	lanCookie := loginViaHTTP(t, env.server, "lan", "LanPass123")
+	viewerCookie := loginViaHTTP(t, env.server, "xem", "XemPass123")
+
+	pngBytes := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}, []byte("png-image-body-bytes-0123456789")...)
+	pdfBytes := []byte("%PDF-1.7\n% Bao cao\n%%EOF\n")
+	xlsxBytes := makeSampleXLSXBytes(t)
+	docBytes := append([]byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}, make([]byte, 32)...)
+
+	// 1. Từ chối tệp vượt quá 5 MiB -> 413 và không tạo việc
+	over5MiB := make([]byte, model.MaxAttachmentSize+1)
+	copy(over5MiB, "%PDF-1.4\n")
+	recTooLarge := doMultipartPost(t, env.server, "/tasks", map[string][]string{
+		"date":    {"2026-12-30"},
+		"summary": {"Quá dung lượng"},
+		"status":  {"New"},
+	}, []uploadFilePart{{Filename: "big.pdf", Data: over5MiB}}, khoaCookie)
+	if recTooLarge.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("upload >5 MiB status = %d; mong muốn 413", recTooLarge.Code)
+	}
+
+	// 2. Từ chối tệp giả mạo đuôi (HTML đổi tên .png) -> 400 và không tạo việc
+	recSpoof := doMultipartPost(t, env.server, "/tasks", map[string][]string{
+		"date":    {"2026-12-30"},
+		"summary": {"Tệp giả mạo"},
+		"status":  {"New"},
+	}, []uploadFilePart{{Filename: "fake.png", Data: []byte("<html><script>alert(1)</script></html>")}}, khoaCookie)
+	if recSpoof.Code != http.StatusBadRequest {
+		t.Errorf("upload tệp giả mạo status = %d; mong muốn 400", recSpoof.Code)
+	}
+
+	// 3. Khoa upload hợp lệ 3 tệp (PNG + PDF + XLSX) khi tạo việc -> PRG 303
+	recCreate := doMultipartPost(t, env.server, "/tasks", map[string][]string{
+		"date":       {"2026-12-30"},
+		"requester":  {"Nguyễn Thị Hằng"},
+		"department": {"Phòng Kế Toán"},
+		"summary":    {"Công việc có 3 tệp đính kèm"},
+		"status":     {"In Progress"},
+	}, []uploadFilePart{
+		{Filename: "ảnh minh họa.png", Data: pngBytes},
+		{Filename: "báo cáo.pdf", Data: pdfBytes},
+		{Filename: "bảng tính.xlsx", Data: xlsxBytes},
+	}, khoaCookie)
+	if recCreate.Code != http.StatusSeeOther || recCreate.Header().Get("Location") != "/tasks" {
+		t.Fatalf("POST /tasks multipart = (%d, %q); mong muốn (303, /tasks)", recCreate.Code, recCreate.Header().Get("Location"))
+	}
+
+	atts, err := env.taskSvc.ListAttachments(ctx, env.admin, "2026.12.30.001")
+	if err != nil || len(atts) != 3 {
+		t.Fatalf("ListAttachments() = (%d, %v); mong muốn 3", len(atts), err)
+	}
+	pngAtt, pdfAtt, xlsxAtt := atts[0], atts[1], atts[2]
+
+	// Kiểm tra giao diện Danh sách, Chi tiết và Sửa hiển thị đúng huy hiệu và thẻ đính kèm Teams
+	recListUI := doGet(env.server, "/tasks", viewerCookie)
+	if recListUI.Code != http.StatusOK || !strings.Contains(recListUI.Body.String(), `title="3 tệp đính kèm"`) {
+		t.Errorf("GET /tasks thiếu huy hiệu 3 tệp đính kèm")
+	}
+	recDetailUI := doGet(env.server, "/tasks/2026.12.30.001", viewerCookie)
+	if recDetailUI.Code != http.StatusOK ||
+		!strings.Contains(recDetailUI.Body.String(), `data-lightbox-src="/attachments/`+pngAtt.ID+`"`) ||
+		!strings.Contains(recDetailUI.Body.String(), `/attachments/`+pdfAtt.ID) ||
+		!strings.Contains(recDetailUI.Body.String(), `/attachments/`+xlsxAtt.ID+`?download=1`) {
+		t.Errorf("GET /tasks/2026.12.30.001 thiếu thẻ đính kèm hoặc link xem/tải")
+	}
+	recEditUI := doGet(env.server, "/tasks/2026.12.30.001/edit", khoaCookie)
+	if recEditUI.Code != http.StatusOK ||
+		!strings.Contains(recEditUI.Body.String(), `enctype="multipart/form-data"`) ||
+		!strings.Contains(recEditUI.Body.String(), `name="remove_attachment" value="`+pdfAtt.ID+`"`) {
+		t.Errorf("GET /tasks/2026.12.30.001/edit thiếu form multipart hoặc checkbox đánh dấu xóa đính kèm")
+	}
+	recJS := doGet(env.server, "/static/app.js", khoaCookie)
+	if recJS.Code != http.StatusOK || !strings.Contains(recJS.Body.String(), "DataTransfer") || !strings.Contains(recJS.Body.String(), "att-lightbox") {
+		t.Errorf("GET /static/app.js thiếu logic DataTransfer hoặc Lightbox")
+	}
+
+	// 4. Kiểm tra GET /attachments/{id}: chưa đăng nhập bị 303 -> /login
+	recUnauth := doGet(env.server, "/attachments/"+pngAtt.ID, nil)
+	if recUnauth.Code != http.StatusSeeOther || recUnauth.Header().Get("Location") != "/login" {
+		t.Errorf("GET /attachments chưa đăng nhập = (%d, %q)", recUnauth.Code, recUnauth.Header().Get("Location"))
+	}
+
+	// Viewer xem trực tiếp PNG (inline), tải PNG (?download=1 -> attachment), xem trực tiếp PDF (inline), tải XLSX (luôn attachment!)
+	recPNG := doGet(env.server, "/attachments/"+pngAtt.ID, viewerCookie)
+	if recPNG.Code != http.StatusOK || recPNG.Header().Get("Content-Type") != "image/png" ||
+		recPNG.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.HasPrefix(recPNG.Header().Get("Content-Disposition"), "inline;") ||
+		!bytes.Equal(recPNG.Body.Bytes(), pngBytes) {
+		t.Errorf("GET PNG inline sai: status=%d ct=%q cd=%q nosniff=%q", recPNG.Code, recPNG.Header().Get("Content-Type"), recPNG.Header().Get("Content-Disposition"), recPNG.Header().Get("X-Content-Type-Options"))
+	}
+
+	recPNGDown := doGet(env.server, "/attachments/"+pngAtt.ID+"?download=1", viewerCookie)
+	if recPNGDown.Code != http.StatusOK || !strings.HasPrefix(recPNGDown.Header().Get("Content-Disposition"), "attachment;") {
+		t.Errorf("GET PNG ?download=1 phải trả attachment: status=%d cd=%q", recPNGDown.Code, recPNGDown.Header().Get("Content-Disposition"))
+	}
+
+	recPDF := doGet(env.server, "/attachments/"+pdfAtt.ID, viewerCookie)
+	if recPDF.Code != http.StatusOK || recPDF.Header().Get("Content-Type") != "application/pdf" ||
+		!strings.HasPrefix(recPDF.Header().Get("Content-Disposition"), "inline;") {
+		t.Errorf("GET PDF inline sai: status=%d ct=%q cd=%q", recPDF.Code, recPDF.Header().Get("Content-Type"), recPDF.Header().Get("Content-Disposition"))
+	}
+
+	recXLSX := doGet(env.server, "/attachments/"+xlsxAtt.ID, viewerCookie)
+	if recXLSX.Code != http.StatusOK || !strings.HasPrefix(recXLSX.Header().Get("Content-Disposition"), "attachment;") {
+		t.Errorf("GET XLSX phải luôn trả attachment (không inline): status=%d cd=%q", recXLSX.Code, recXLSX.Header().Get("Content-Disposition"))
+	}
+
+	// ID tệp không tồn tại -> 404
+	if rec404 := doGet(env.server, "/attachments/khong-ton-tai", viewerCookie); rec404.Code != http.StatusNotFound {
+		t.Errorf("GET /attachments/khong-ton-tai status = %d; mong muốn 404", rec404.Code)
+	}
+
+	// 5. Phân quyền sửa/xóa tệp: viewer và member khác (lan) bị chặn 403
+	for _, tc := range []struct {
+		name   string
+		cookie *http.Cookie
+	}{
+		{"viewer xóa tệp", viewerCookie},
+		{"member khác xóa tệp", lanCookie},
+	} {
+		recForbidden := doMultipartPost(t, env.server, "/tasks/2026.12.30.001/edit", map[string][]string{
+			"version":           {"1"},
+			"date":              {"2026-12-30"},
+			"summary":           {"Sửa trái phép"},
+			"status":            {"In Progress"},
+			"remove_attachment": {pdfAtt.ID},
+		}, nil, tc.cookie)
+		if recForbidden.Code != http.StatusForbidden {
+			t.Errorf("%s status = %d; mong muốn 403", tc.name, recForbidden.Code)
+		}
+	}
+
+	// 6. Chủ sở hữu (khoa) xóa PDF và thêm DOC cùng lúc trong 1 lần Lưu -> PRG 303, version tăng 1 -> 2
+	recEdit := doMultipartPost(t, env.server, "/tasks/2026.12.30.001/edit", map[string][]string{
+		"version":           {"1"},
+		"date":              {"2026-12-30"},
+		"summary":           {"Đã đổi tệp đính kèm"},
+		"status":            {"Done"},
+		"remove_attachment": {pdfAtt.ID},
+	}, []uploadFilePart{{Filename: "hop_dong.doc", Data: docBytes}}, khoaCookie)
+	if recEdit.Code != http.StatusSeeOther || recEdit.Header().Get("Location") != "/tasks/2026.12.30.001" {
+		t.Fatalf("POST /tasks/.../edit multipart = (%d, %q); mong muốn 303", recEdit.Code, recEdit.Header().Get("Location"))
+	}
+
+	// Tệp PDF đã bị xóa trả 404; số tệp hiện tại vẫn là 3 (PNG, XLSX, DOC mới)
+	if recGone := doGet(env.server, "/attachments/"+pdfAtt.ID, khoaCookie); recGone.Code != http.StatusNotFound {
+		t.Errorf("tệp đã xóa khi Lưu phải trả 404, nhận %d", recGone.Code)
+	}
+	afterAtts, _ := env.taskSvc.ListAttachments(ctx, env.admin, "2026.12.30.001")
+	if len(afterAtts) != 3 || afterAtts[2].Filename != "hop_dong.doc" {
+		t.Fatalf("danh sách tệp sau sửa không khớp: %+v", afterAtts)
+	}
+
+	// 7. Gửi lại version = 1 cũ -> 409 Conflict, không làm mất thêm tệp nào
+	recStale := doMultipartPost(t, env.server, "/tasks/2026.12.30.001/edit", map[string][]string{
+		"version":           {"1"},
+		"date":              {"2026-12-30"},
+		"summary":           {"Ghi đè cũ"},
+		"status":            {"Done"},
+		"remove_attachment": {pngAtt.ID},
+	}, nil, khoaCookie)
+	if recStale.Code != http.StatusConflict {
+		t.Errorf("edit multipart version cũ status = %d; mong muốn 409", recStale.Code)
+	}
+	if recStillThere := doGet(env.server, "/attachments/"+pngAtt.ID, khoaCookie); recStillThere.Code != http.StatusOK {
+		t.Errorf("tệp PNG không được bị xóa khi gặp 409 Conflict, status = %d", recStillThere.Code)
+	}
 }

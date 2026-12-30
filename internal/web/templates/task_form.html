@@ -7,7 +7,7 @@
 </div>
 
 <div class="card">
-  <form method="post" action="{{if .IsEdit}}/tasks/{{.Task.ID}}/edit{{else}}/tasks{{end}}">
+  <form method="post" enctype="multipart/form-data" action="{{if .IsEdit}}/tasks/{{.Task.ID}}/edit{{else}}/tasks{{end}}">
     {{if .IsEdit}}
     <input type="hidden" name="version" value="{{.Task.Version}}">
     {{end}}
@@ -52,6 +52,66 @@
     <div class="form-group">
       <label for="detail">Detail</label>
       <textarea id="detail" name="detail" placeholder="Thông tin chi tiết, ghi chú...">{{.Task.Detail}}</textarea>
+    </div>
+
+    <div class="form-group att-section" id="att-uploader" data-max-files="5" data-max-bytes="5242880">
+      <div class="att-section-head">
+        <label for="attachments">File đính kèm</label>
+        <span id="att-counter" class="att-counter">{{len .Attachments}}/5 tệp</span>
+      </div>
+
+      {{if .Attachments}}
+      <div id="att-existing-list" class="att-grid">
+        {{range .Attachments}}
+        <div class="att-card" data-att-card="{{.ID}}">
+          <input type="checkbox" class="sr-only att-remove-input" name="remove_attachment" value="{{.ID}}">
+          {{if .IsImage}}
+          <a class="att-thumb-link" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="Bấm để phóng to ảnh">
+            <img class="att-thumb" src="/attachments/{{.ID}}" alt="{{.Filename}}" loading="lazy">
+          </a>
+          {{else}}
+          <span class="att-icon {{attIconClass .FileBadge}}" aria-hidden="true">{{.FileBadge}}</span>
+          {{end}}
+          <div class="att-info">
+            {{if .IsImage}}
+            <a class="att-name" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="{{.Filename}}">{{.Filename}}</a>
+            {{else if .IsPDF}}
+            <a class="att-name" href="/attachments/{{.ID}}" target="_blank" rel="noopener" title="{{.Filename}}">{{.Filename}}</a>
+            {{else}}
+            <a class="att-name" href="/attachments/{{.ID}}?download=1" title="{{.Filename}}">{{.Filename}}</a>
+            {{end}}
+            <div class="att-meta">
+              <span>{{.HumanSize}}</span>
+              <span class="att-dot" aria-hidden="true">·</span>
+              <span class="att-status-text">Đã lưu</span>
+            </div>
+          </div>
+          <div class="att-card-actions">
+            {{if .IsPDF}}
+            <a class="att-action-btn" href="/attachments/{{.ID}}" target="_blank" rel="noopener" title="Xem PDF">Xem</a>
+            {{end}}
+            <a class="att-action-btn" href="/attachments/{{.ID}}?download=1" title="Tải xuống">Tải</a>
+            <button type="button" class="att-remove-btn" data-att-toggle="{{.ID}}" title="Đánh dấu xóa khi lưu" aria-label="Đánh dấu xóa {{.Filename}}">×</button>
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+
+      <div id="att-new-list" class="att-grid" hidden></div>
+
+      <label id="att-dropzone" class="att-dropzone" for="attachments">
+        <input id="attachments" class="sr-only" name="attachments" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        <span class="att-dropzone-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        </span>
+        <span class="att-dropzone-text">
+          <strong>Kéo thả tệp vào đây</strong> hoặc <span class="att-browse-link">chọn từ máy tính</span>
+        </span>
+        <span class="att-dropzone-hint">Tối đa 5 tệp/việc · mỗi tệp ≤ 5 MB · PDF, DOC/DOCX, XLS/XLSX, PNG, JPEG</span>
+      </label>
+
+      <div id="att-client-error" class="att-client-error" role="alert" hidden></div>
     </div>
 
     <div class="form-actions">

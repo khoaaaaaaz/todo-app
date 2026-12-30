@@ -2,16 +2,23 @@ package web
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"todo-app/internal/auth"
 	"todo-app/internal/model"
 )
 
-const flashCookieName = "todo_flash"
+const (
+	flashCookieName      = "todo_flash"
+	multipartMemoryLimit = 8 << 20 // 8 MiB trong RAM, phần dư xả ra file tạm và tự dọn ngay sau request
+	attachmentIOTimeout  = 2 * time.Minute
+)
 
 // flashMessages ánh xạ mã thông báo cố định sang chuỗi tiếng Việt (chặn content spoofing).
 var flashMessages = map[string]string{
@@ -91,7 +98,9 @@ func (s *Server) renderServiceError(w http.ResponseWriter, r *http.Request, err 
 		s.renderError(w, r, http.StatusNotFound, "Không tìm thấy công việc", model.ErrNotFound.Error(), "/tasks")
 	case errors.Is(err, model.ErrConflict):
 		s.renderError(w, r, http.StatusConflict, "Xung đột chỉnh sửa (409)", model.ErrConflict.Error(), backURL)
-	case errors.Is(err, model.ErrInvalidInput), errors.Is(err, model.ErrLimit):
+	case errors.Is(err, model.ErrFileTooLarge):
+		s.renderError(w, r, http.StatusRequestEntityTooLarge, "Tệp quá lớn (413)", err.Error(), backURL)
+	case errors.Is(err, model.ErrInvalidInput), errors.Is(err, model.ErrLimit), errors.Is(err, model.ErrUnsupportedFileType), errors.Is(err, model.ErrTooManyAttachments):
 		s.renderError(w, r, http.StatusBadRequest, "Dữ liệu không hợp lệ", err.Error(), backURL)
 	default:
 		s.logger.Error("lỗi nội bộ khi xử lý request", "method", r.Method, "path", r.URL.Path, "error", err)
@@ -241,6 +250,17 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data.Tasks = tasks
+	if len(tasks) > 0 {
+		ids := make([]string, len(tasks))
+		for i, t := range tasks {
+			ids[i] = t.ID
+		}
+		if counts, err := s.tasks.CountAttachmentsByTask(r.Context(), actor, ids); err == nil {
+			data.AttachmentCounts = counts
+		} else {
+			s.logger.Warn("không thể đếm số tệp đính kèm trên danh sách", "error", err)
+		}
+	}
 	s.renderer.render(w, http.StatusOK, "tasks_list.html", data)
 }
 
@@ -283,9 +303,16 @@ func (s *Server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	attachments, err := s.tasks.ListAttachments(r.Context(), actor, task.ID)
+	if err != nil {
+		s.renderServiceError(w, r, err, "/tasks")
+		return
+	}
+
 	s.renderer.render(w, http.StatusOK, "task_detail.html", taskDetailPageData{
-		pageBase: s.basePage(w, r, "Chi tiết "+task.ID, false),
-		Task:     task,
+		pageBase:    s.basePage(w, r, "Chi tiết "+task.ID, false),
+		Task:        task,
+		Attachments: attachments,
 	})
 }
 
@@ -304,17 +331,116 @@ func (s *Server) handleNewTaskPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
-	actor, _ := currentUser(r.Context())
-	if !model.CanAdd(actor) {
-		s.renderError(w, r, http.StatusForbidden, "Không có quyền thêm công việc", model.ErrForbidden.Error(), "/tasks")
-		return
+type taskSubmission struct {
+	Task      model.Task
+	Uploads   []model.Attachment
+	RemoveIDs []string
+	Version   string
+}
+
+func isFormSubmissionError(err error) (int, bool) {
+	switch {
+	case errors.Is(err, model.ErrFileTooLarge):
+		return http.StatusRequestEntityTooLarge, true
+	case errors.Is(err, model.ErrInvalidInput),
+		errors.Is(err, model.ErrLimit),
+		errors.Is(err, model.ErrUnsupportedFileType),
+		errors.Is(err, model.ErrTooManyAttachments):
+		return http.StatusBadRequest, true
+	default:
+		return 0, false
 	}
-	if !s.parseForm(w, r, "/tasks/new") {
-		return
+}
+
+// parseTaskSubmission hỗ trợ cả multipart/form-data (kèm nhiều tệp đính kèm) lẫn application/x-www-form-urlencoded.
+// Trả về (sub, fileErr, handled): nếu handled == true thì response lỗi (400/413) đã được ghi xong.
+func (s *Server) parseTaskSubmission(w http.ResponseWriter, r *http.Request, backURL string) (taskSubmission, error, bool) {
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	isMultipart := strings.HasPrefix(ct, "multipart/form-data")
+
+	var (
+		sub     taskSubmission
+		fileErr error
+	)
+
+	if isMultipart {
+		// Nới ReadTimeout/WriteTimeout riêng cho upload nhiều tệp lớn lên Turso.
+		rc := http.NewResponseController(w)
+		deadline := time.Now().Add(attachmentIOTimeout)
+		_ = rc.SetReadDeadline(deadline)
+		_ = rc.SetWriteDeadline(deadline)
+
+		if err := r.ParseMultipartForm(multipartMemoryLimit); err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				s.renderError(w, r, http.StatusRequestEntityTooLarge, "Dữ liệu quá lớn (413)", "Tổng dung lượng tải lên vượt quá giới hạn cho phép (tối đa 5 tệp × 5 MB).", backURL)
+				return taskSubmission{}, nil, true
+			}
+			s.renderError(w, r, http.StatusBadRequest, "Yêu cầu không hợp lệ", "Không thể đọc dữ liệu biểu mẫu đính kèm.", backURL)
+			return taskSubmission{}, nil, true
+		}
+		if r.MultipartForm != nil {
+			defer func() {
+				_ = r.MultipartForm.RemoveAll()
+			}()
+		}
+
+		sub.Task = model.Task{
+			Date:       strings.TrimSpace(r.FormValue("date")),
+			Requester:  strings.TrimSpace(r.FormValue("requester")),
+			Department: strings.TrimSpace(r.FormValue("department")),
+			Module:     strings.TrimSpace(r.FormValue("module")),
+			Summary:    strings.TrimSpace(r.FormValue("summary")),
+			Detail:     r.FormValue("detail"),
+			Status:     model.Status(strings.TrimSpace(r.FormValue("status"))),
+			PIC:        strings.TrimSpace(r.FormValue("pic")),
+		}
+		sub.Version = strings.TrimSpace(r.FormValue("version"))
+		if r.MultipartForm != nil {
+			sub.RemoveIDs = append([]string(nil), r.MultipartForm.Value["remove_attachment"]...)
+			headers := r.MultipartForm.File["attachments"]
+			if len(headers) > model.MaxAttachmentsPerTask {
+				fileErr = model.ErrTooManyAttachments
+			} else {
+				uploads := make([]model.Attachment, 0, len(headers))
+				for _, fh := range headers {
+					if fh == nil || (fh.Filename == "" && fh.Size == 0) {
+						continue
+					}
+					if fh.Size > model.MaxAttachmentSize {
+						fileErr = fmt.Errorf("%w: tệp %q vượt quá 5 MB", model.ErrFileTooLarge, model.SanitizeFilename(fh.Filename))
+						break
+					}
+					f, err := fh.Open()
+					if err != nil {
+						fileErr = fmt.Errorf("%w: không thể đọc tệp %q", model.ErrInvalidInput, model.SanitizeFilename(fh.Filename))
+						break
+					}
+					data, readErr := io.ReadAll(io.LimitReader(f, model.MaxAttachmentSize+1))
+					_ = f.Close()
+					if readErr != nil {
+						fileErr = fmt.Errorf("%w: lỗi khi đọc tệp %q", model.ErrInvalidInput, model.SanitizeFilename(fh.Filename))
+						break
+					}
+					if len(data) > model.MaxAttachmentSize {
+						fileErr = fmt.Errorf("%w: tệp %q vượt quá 5 MB", model.ErrFileTooLarge, model.SanitizeFilename(fh.Filename))
+						break
+					}
+					uploads = append(uploads, model.Attachment{
+						Filename: fh.Filename,
+						Data:     data,
+					})
+				}
+				sub.Uploads = uploads
+			}
+		}
+		return sub, fileErr, false
 	}
 
-	input := model.Task{
+	if !s.parseForm(w, r, backURL) {
+		return taskSubmission{}, nil, true
+	}
+	sub.Task = model.Task{
 		Date:       strings.TrimSpace(r.PostFormValue("date")),
 		Requester:  strings.TrimSpace(r.PostFormValue("requester")),
 		Department: strings.TrimSpace(r.PostFormValue("department")),
@@ -324,14 +450,45 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		Status:     model.Status(strings.TrimSpace(r.PostFormValue("status"))),
 		PIC:        strings.TrimSpace(r.PostFormValue("pic")),
 	}
+	sub.Version = strings.TrimSpace(r.PostFormValue("version"))
+	sub.RemoveIDs = append([]string(nil), r.PostForm["remove_attachment"]...)
+	return sub, nil, false
+}
 
-	if _, err := s.tasks.Add(r.Context(), actor, input); err != nil {
-		if errors.Is(err, model.ErrInvalidInput) || errors.Is(err, model.ErrLimit) {
+func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
+	actor, _ := currentUser(r.Context())
+	if !model.CanAdd(actor) {
+		s.renderError(w, r, http.StatusForbidden, "Không có quyền thêm công việc", model.ErrForbidden.Error(), "/tasks")
+		return
+	}
+
+	sub, fileErr, handled := s.parseTaskSubmission(w, r, "/tasks/new")
+	if handled {
+		return
+	}
+	if fileErr != nil {
+		status, ok := isFormSubmissionError(fileErr)
+		if !ok {
+			status = http.StatusBadRequest
+		}
+		base := s.basePage(w, r, "Thêm công việc", false)
+		base.Error = fileErr.Error()
+		s.renderer.render(w, status, "task_form.html", taskFormPageData{
+			pageBase: base,
+			Task:     sub.Task,
+			Statuses: model.AllStatus(),
+			IsEdit:   false,
+		})
+		return
+	}
+
+	if _, err := s.tasks.AddWithAttachments(r.Context(), actor, sub.Task, sub.Uploads); err != nil {
+		if status, ok := isFormSubmissionError(err); ok {
 			base := s.basePage(w, r, "Thêm công việc", false)
 			base.Error = err.Error()
-			s.renderer.render(w, http.StatusBadRequest, "task_form.html", taskFormPageData{
+			s.renderer.render(w, status, "task_form.html", taskFormPageData{
 				pageBase: base,
-				Task:     input,
+				Task:     sub.Task,
 				Statuses: model.AllStatus(),
 				IsEdit:   false,
 			})
@@ -360,50 +517,65 @@ func (s *Server) handleEditTaskPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	attachments, err := s.tasks.ListAttachments(r.Context(), actor, task.ID)
+	if err != nil {
+		s.renderServiceError(w, r, err, "/tasks/"+task.ID)
+		return
+	}
+
 	s.renderer.render(w, http.StatusOK, "task_form.html", taskFormPageData{
-		pageBase: s.basePage(w, r, "Sửa "+task.ID, false),
-		Task:     task,
-		Statuses: model.AllStatus(),
-		IsEdit:   true,
+		pageBase:    s.basePage(w, r, "Sửa "+task.ID, false),
+		Task:        task,
+		Attachments: attachments,
+		Statuses:    model.AllStatus(),
+		IsEdit:      true,
 	})
 }
 
 func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
 	id := r.PathValue("id")
-	if !s.parseForm(w, r, "/tasks/"+id+"/edit") {
+
+	sub, fileErr, handled := s.parseTaskSubmission(w, r, "/tasks/"+id+"/edit")
+	if handled {
 		return
 	}
 
-	version, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("version")))
+	version, err := strconv.Atoi(sub.Version)
 	if err != nil || version < 1 {
 		s.renderError(w, r, http.StatusBadRequest, "Thiếu thông tin phiên bản", "Trường version không hợp lệ, vui lòng tải lại trang sửa.", "/tasks/"+id+"/edit")
 		return
 	}
 
-	input := model.Task{
-		ID:         id,
-		Date:       strings.TrimSpace(r.PostFormValue("date")),
-		Requester:  strings.TrimSpace(r.PostFormValue("requester")),
-		Department: strings.TrimSpace(r.PostFormValue("department")),
-		Module:     strings.TrimSpace(r.PostFormValue("module")),
-		Summary:    strings.TrimSpace(r.PostFormValue("summary")),
-		Detail:     r.PostFormValue("detail"),
-		Status:     model.Status(strings.TrimSpace(r.PostFormValue("status"))),
-		PIC:        strings.TrimSpace(r.PostFormValue("pic")),
-		Version:    version,
+	input := sub.Task
+	input.ID = id
+	input.Version = version
+
+	renderEditFormErr := func(status int, msg string) {
+		attachments, _ := s.tasks.ListAttachments(r.Context(), actor, id)
+		base := s.basePage(w, r, "Sửa "+id, false)
+		base.Error = msg
+		s.renderer.render(w, status, "task_form.html", taskFormPageData{
+			pageBase:    base,
+			Task:        input,
+			Attachments: attachments,
+			Statuses:    model.AllStatus(),
+			IsEdit:      true,
+		})
 	}
 
-	if err := s.tasks.Update(r.Context(), actor, input); err != nil {
-		if errors.Is(err, model.ErrInvalidInput) {
-			base := s.basePage(w, r, "Sửa "+id, false)
-			base.Error = err.Error()
-			s.renderer.render(w, http.StatusBadRequest, "task_form.html", taskFormPageData{
-				pageBase: base,
-				Task:     input,
-				Statuses: model.AllStatus(),
-				IsEdit:   true,
-			})
+	if fileErr != nil {
+		status, ok := isFormSubmissionError(fileErr)
+		if !ok {
+			status = http.StatusBadRequest
+		}
+		renderEditFormErr(status, fileErr.Error())
+		return
+	}
+
+	if err := s.tasks.UpdateWithAttachments(r.Context(), actor, input, sub.Uploads, sub.RemoveIDs); err != nil {
+		if status, ok := isFormSubmissionError(err); ok {
+			renderEditFormErr(status, err.Error())
 			return
 		}
 		s.renderServiceError(w, r, err, "/tasks/"+id+"/edit")
@@ -413,6 +585,56 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	s.events.Publish()
 	s.setFlash(w, "updated")
 	http.Redirect(w, r, "/tasks/"+url.PathEscape(id), http.StatusSeeOther)
+}
+
+// --- Xem trực tiếp (ảnh/PDF) & Tải xuống tệp đính kèm ---
+
+func (s *Server) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
+	actor, _ := currentUser(r.Context())
+	id := r.PathValue("id")
+
+	// Nới WriteTimeout riêng cho tải tệp lớn (tới 5 MiB).
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(attachmentIOTimeout))
+
+	att, err := s.tasks.GetAttachment(r.Context(), actor, id)
+	if err != nil {
+		s.renderServiceError(w, r, err, "/tasks")
+		return
+	}
+
+	disposition := "attachment"
+	if r.URL.Query().Get("download") != "1" && att.IsInlinePreviewable() {
+		disposition = "inline"
+	}
+
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", att.ContentType)
+	w.Header().Set("Content-Disposition", formatContentDisposition(disposition, att.Filename))
+	w.Header().Set("Content-Length", strconv.Itoa(len(att.Data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(att.Data)
+}
+
+func formatContentDisposition(disposition, filename string) string {
+	clean := model.SanitizeFilename(filename)
+	if clean == "" {
+		clean = "attachment"
+	}
+	var ascii strings.Builder
+	for _, r := range clean {
+		if r >= 0x20 && r <= 0x7E && r != '"' && r != '\\' && r != ';' {
+			ascii.WriteRune(r)
+		} else {
+			ascii.WriteByte('_')
+		}
+	}
+	fallback := ascii.String()
+	if strings.Trim(fallback, "_") == "" {
+		fallback = "attachment"
+	}
+	return fmt.Sprintf(`%s; filename="%s"; filename*=UTF-8''%s`, disposition, fallback, url.PathEscape(clean))
 }
 
 func (s *Server) handleDeleteTaskPage(w http.ResponseWriter, r *http.Request) {

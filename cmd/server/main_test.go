@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"todo-app/internal/auth"
 	"todo-app/internal/config"
@@ -79,7 +82,7 @@ func TestSecurityHeadersAndPanicRecovery(t *testing.T) {
 		"X-Content-Type-Options":  "nosniff",
 		"X-Frame-Options":         "DENY",
 		"Referrer-Policy":         "strict-origin-when-cross-origin",
-		"Content-Security-Policy": "default-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'",
+		"Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'self'",
 	}
 	for k, want := range wantHeaders {
 		if got := rec.Header().Get(k); got != want {
@@ -147,6 +150,122 @@ func TestMaxBodyBytesMiddleware_RealWebRouteReturns413(t *testing.T) {
 	if recAfter.Code != http.StatusOK {
 		t.Errorf("GET /healthz sau request 413 status = %d; mong muốn 200", recAfter.Code)
 	}
+}
+
+func TestMaxBodyBytesMiddleware_UploadRouteLimitAndSSEWithServerTimeouts(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "upload_limit.db")
+	db, err := storage.OpenDB(ctx, config.Config{DBPath: dbPath})
+	if err != nil {
+		t.Fatalf("OpenDB() lỗi = %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	authSvc := auth.NewService(db, auth.Options{})
+	t.Setenv("APP_ADMIN_USERNAME", "boss")
+	t.Setenv("APP_ADMIN_PASSWORD", "BossPass123")
+	if _, err := authSvc.CreateAdminFromEnv(ctx); err != nil {
+		t.Fatalf("CreateAdminFromEnv() lỗi = %v", err)
+	}
+	tok, _, err := authSvc.Login(ctx, "127.0.0.1", "boss", "BossPass123")
+	if err != nil {
+		t.Fatalf("Login() lỗi = %v", err)
+	}
+	cookie := authSvc.NewSessionCookie(tok)
+
+	webSrv, err := web.NewServer(web.Options{
+		TaskService: service.NewTaskService(storage.NewSQLiteStorage(db), nil, nil),
+		AuthService: authSvc,
+	})
+	if err != nil {
+		t.Fatalf("NewServer() lỗi = %v", err)
+	}
+	defer webSrv.Close()
+
+	// Route thường giới hạn 128 byte, route multipart /tasks giới hạn 4096 byte.
+	root := buildRootHandlerWithLimits(db, webSrv, nil, 128, 4096)
+
+	buildMultipartReq := func(path string, payload []byte) *http.Request {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		_ = mw.WriteField("date", "2026-12-30")
+		_ = mw.WriteField("summary", "Upload qua giới hạn riêng")
+		_ = mw.WriteField("status", "New")
+		pw, _ := mw.CreateFormFile("attachments", "doc.pdf")
+		_, _ = pw.Write(payload)
+		_ = mw.Close()
+
+		req := httptest.NewRequest(http.MethodPost, "http://example.com"+path, &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Origin", "http://example.com")
+		req.AddCookie(cookie)
+		return req
+	}
+
+	// 1. Multipart >128B và <=4096B tới /tasks được phép đi qua -> 303
+	smallPDF := append([]byte("%PDF-1.4\n"), bytes.Repeat([]byte("A"), 512)...)
+	recOK := httptest.NewRecorder()
+	root.ServeHTTP(recOK, buildMultipartReq("/tasks", smallPDF))
+	if recOK.Code != http.StatusSeeOther {
+		t.Fatalf("POST /tasks multipart (512B) status = %d; mong muốn 303", recOK.Code)
+	}
+
+	// 2. Multipart >4096B tới /tasks bị chặn 413
+	bigPDF := append([]byte("%PDF-1.4\n"), bytes.Repeat([]byte("A"), 5000)...)
+	recTooBig := httptest.NewRecorder()
+	root.ServeHTTP(recTooBig, buildMultipartReq("/tasks", bigPDF))
+	if recTooBig.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("POST /tasks multipart vượt uploadLimit status = %d; mong muốn 413", recTooBig.Code)
+	}
+
+	// 3. Route thường (/login) vẫn bị ép theo defaultLimit (128B), không được nâng giới hạn!
+	loginBig := httptest.NewRequest(http.MethodPost, "http://example.com/login", strings.NewReader("username=boss&password="+strings.Repeat("x", 200)))
+	loginBig.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginBig.Header.Set("Sec-Fetch-Site", "same-origin")
+	loginBig.Header.Set("Origin", "http://example.com")
+	recLoginBig := httptest.NewRecorder()
+	root.ServeHTTP(recLoginBig, loginBig)
+	if recLoginBig.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("POST /login quá 128B phải bị chặn 413, nhận %d", recLoginBig.Code)
+	}
+	if isMultipartUploadRequest(buildMultipartReq("/login", smallPDF)) {
+		t.Error("isMultipartUploadRequest(/login) phải là false")
+	}
+	if !isMultipartUploadRequest(buildMultipartReq("/tasks/2026.12.30.001/edit", smallPDF)) {
+		t.Error("isMultipartUploadRequest(/tasks/{id}/edit) phải là true")
+	}
+	if isMultipartUploadRequest(buildMultipartReq("/tasks/a/b/edit", smallPDF)) {
+		t.Error("isMultipartUploadRequest(/tasks/a/b/edit) phải là false")
+	}
+
+	// 4. Kiểm tra SSE vẫn hoạt động bình thường qua toàn bộ middleware + http.Server timeout của main.go.
+	ts := httptest.NewUnstartedServer(root)
+	ts.Config.ReadHeaderTimeout = 5 * time.Second
+	ts.Config.ReadTimeout = 15 * time.Second
+	ts.Config.WriteTimeout = 30 * time.Second
+	ts.Start()
+	defer ts.Close()
+
+	sseCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	sseReq, _ := http.NewRequestWithContext(sseCtx, http.MethodGet, ts.URL+"/tasks/events", nil)
+	sseReq.AddCookie(cookie)
+	resp, err := ts.Client().Do(sseReq)
+	if err != nil {
+		t.Fatalf("GET /tasks/events qua rootHandler lỗi = %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("SSE qua rootHandler sai: status=%d ct=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	buf := make([]byte, 256)
+	n, err := resp.Body.Read(buf)
+	if err != nil || !strings.Contains(string(buf[:n]), ": connected") {
+		t.Errorf("SSE không nhận được ': connected': %q, err=%v", string(buf[:n]), err)
+	}
+	webSrv.Close()
 }
 
 func TestNewHTTPServer_HasAllTimeouts(t *testing.T) {

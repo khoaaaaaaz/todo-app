@@ -45,22 +45,25 @@ type loginPageData struct {
 
 type tasksListPageData struct {
 	pageBase
-	Tasks     []model.Task
-	Filter    model.Filter
-	Statuses  []model.Status
-	ExportURL string
+	Tasks            []model.Task
+	AttachmentCounts map[string]int
+	Filter           model.Filter
+	Statuses         []model.Status
+	ExportURL        string
 }
 
 type taskDetailPageData struct {
 	pageBase
-	Task model.Task
+	Task        model.Task
+	Attachments []model.Attachment
 }
 
 type taskFormPageData struct {
 	pageBase
-	Task     model.Task
-	Statuses []model.Status
-	IsEdit   bool
+	Task        model.Task
+	Attachments []model.Attachment
+	Statuses    []model.Status
+	IsEdit      bool
 }
 
 type usersPageData struct {
@@ -87,6 +90,7 @@ func newTemplateRenderer(logger *slog.Logger) (*templateRenderer, error) {
 		"truncateRunes":  truncateRunes,
 		"initial":        initial,
 		"statusClass":    statusClass,
+		"attIconClass":   attIconClass,
 		"canAdd":         model.CanAdd,
 		"canModify":      model.CanModify,
 		"canManageUsers": model.CanManageUsers,
@@ -147,6 +151,21 @@ func initial(s string) string {
 		return string(r)
 	}
 	return "?"
+}
+
+func attIconClass(badge string) string {
+	switch badge {
+	case "PDF":
+		return "att-icon-pdf"
+	case "DOC":
+		return "att-icon-doc"
+	case "XLS":
+		return "att-icon-xls"
+	case "IMG":
+		return "att-icon-img"
+	default:
+		return "att-icon-file"
+	}
 }
 
 func statusClass(st model.Status) string {

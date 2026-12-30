@@ -23,7 +23,7 @@ Cập nhật sau mỗi bước hoàn thành.
 | Phần | Nội dung | Trạng thái | Ghi chú / Checkpoint |
 | :--- | :--- | :---: | :--- |
 | **Phần 10** | Thêm trường `Người yêu cầu` & `Phòng ban` (cạnh cột `Date`) | **Hoàn thành** | Nhánh `v2`: Xong Bước 10.1 (Model, Migration `002`, Storage, Service) & Bước 10.2 (Web 10 cột + lọc + Export `.xlsx` 10 cột) |
-| **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Chưa làm** | Nhánh `v2`: Bước 11.1 (Model/Validator + lưu nguyên tử 1-tx + test 5 MiB trên Turso thật) → Bước 11.2 (Service + 26 MiB multipart + timeout + Preview/Download) → Bước 11.3 (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
+| **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Hoàn thành** | Nhánh `v2`: Xong **11.1** (Model/Validator + lưu nguyên tử 1-tx + Turso 5 MiB PASS 5.83s), **11.2** (Service RBAC + `26 MiB` multipart + timeout + `GET /attachments/{id}`), & **11.3** (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
 | **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Chưa làm** | Nhánh `v2`: Bước 12.1 (`DashboardStats` + Service RBAC) → Bước 12.2 (`/admin/dashboard` KPI + ma trận) |
 | **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Chưa làm** | Hoàn thiện thẩm mỹ kiểu Todoist/ClickUp, dump/restore Turso + test migration `002` trước, merge `v2` → `main`, deploy thủ công & tag `v2.0.0` |
 
@@ -125,4 +125,20 @@ Cập nhật sau mỗi bước hoàn thành.
   * Cập nhật `internal/web/handlers.go`, `tasks_list.html`, `task_form.html`, `task_detail.html`, `style.css`: hiển thị 2 cột **`Người yêu cầu`** và **`Phòng ban`** ngay sau cột `Date`, bổ sung 2 ô nhập trong form Thêm/Sửa (lưới 3 cột gọn gàng) và 2 ô lọc tiếng Việt (tự truyền vào link Xuất Excel).
   * Cập nhật `internal/export/xlsx.go` & `xlsx_test.go`: xuất đủ 10 cột (`A`..`J`, có `Người yêu cầu` & `Phòng ban` ngay sau `Date`, `coverage: 80.0%`).
   * Bổ sung kiểm thử `httptest` trong `middleware_test.go` & `server_test.go` kiểm tra đúng thứ tự 10 cột, CRUD + lọc tiếng Việt + xuất Excel (`coverage: 79.5%`).
-* **GitHub Checkpoint:** Commit + push Phần 10 lên nhánh `v2` và xác nhận GitHub Actions CI xanh trước khi sang Phần 11 (File đính kèm).
+* **GitHub Checkpoint:** Đã commit + push Phần 10 lên nhánh `v2` và CI xanh.
+
+### Phần 11: File đính kèm (`File đính kèm`) kiểu Microsoft Teams — Đang thực hiện
+* **Bước 11.1 (Hoàn thành):**
+  * Cập nhật `internal/model/errors.go`: thêm `ErrFileTooLarge`, `ErrUnsupportedFileType`, `ErrTooManyAttachments`.
+  * Tạo `internal/model/attachment.go` & `attachment_test.go`: struct `Attachment` (`Data` gắn `json:"-"`), `MaxAttachmentSize = 5 MiB`, `MaxAttachmentsPerTask = 5`, `SanitizeFilename`, và `ValidateAttachment` kiểm tra chặt cả phần mở rộng lẫn magic bytes (`PNG`, `JPEG`, `PDF`, `DOC`/`XLS` OLE2, `DOCX` chứa `word/document.xml`, `XLSX` chứa `xl/workbook.xml`; chặn mọi tệp giả mạo đuôi và cấm SVG/HTML/JS/EXE/SH; `coverage: 98.7%`).
+  * Cập nhật `internal/storage/storage.go`, `sqlite_storage.go`, tạo `attachment_storage.go` & `attachment_storage_test.go`: giao diện `AttachmentStorage` với `AddWithAttachments`, `UpdateWithAttachments` (lưu nguyên tử trong 1 transaction, kiểm tra toàn bộ tệp trước khi ghi, chống xóa chéo tệp của việc khác, giữ giới hạn 5 tệp/việc, tăng `version` & rollback khi gặp lỗi/`ErrConflict`), `ListAttachments` & `CountAttachmentsByTask` (không đọc cột `data` BLOB), `GetAttachment` (`coverage: 83.1%`).
+  * Mở rộng `internal/storage/turso_test.go`: đã chạy `TestTursoIntegration` **PASS (5.83s)** trên database Turso thật (`todo-test`, Singapore), xác minh migration `002`, lưu/đọc chính xác từng byte tệp PDF **đúng 5 MiB** và `ON DELETE CASCADE` hoạt động ổn định trên cloud.
+* **Bước 11.2 (Hoàn thành):**
+  * Cập nhật `internal/service/task_service.go` & `task_service_test.go`: thêm `AddWithAttachments`, `UpdateWithAttachments`, `ListAttachments`, `GetAttachment`, `CountAttachmentsByTask` với kiểm tra RBAC (`CanAdd`, `CanModify`, `canRead`), validate tệp và audit log (`attachments_added`, `attachments_removed`; `coverage: 89.6%`).
+  * Cập nhật `cmd/server/main.go` & `main_test.go`: giữ `1 MiB` cho route thường, nâng riêng `26 MiB` cho `multipart/form-data` tại `/tasks` & `/tasks/{id}/edit`, cập nhật CSP thêm `img-src 'self' blob:`, kiểm chứng SSE vẫn chạy ổn qua toàn bộ middleware & timeouts.
+  * Cập nhật `internal/web/server.go`, `templates.go`, `handlers.go` & `server_test.go`: `POST /tasks` & `POST /tasks/{id}/edit` hỗ trợ cả `multipart/form-data` (kèm `io.LimitReader`, `remove_attachment`, nới timeout bằng `http.ResponseController`) lẫn `application/x-www-form-urlencoded`; thêm `GET /attachments/{id}` (`inline` cho PNG/JPEG/PDF, `attachment` cho Word/Excel & `?download=1`, `nosniff`, RFC 5987 filename tiếng Việt; `coverage: 78.5%`).
+* **Bước 11.3 (Hoàn thành):**
+  * Cập nhật `internal/web/templates/task_form.html`, `task_detail.html`, `tasks_list.html`, `layout.html`, `templates.go`: bổ sung form `enctype="multipart/form-data"` kèm khu vực kéo-thả & danh sách **thẻ tệp đính kèm kiểu Microsoft Teams** (biểu tượng màu theo `PDF`/`DOC`/`XLS`/`IMG`, ảnh thu nhỏ PNG/JPEG, nút `×` đánh dấu xóa có thể hoàn tác cho tệp đã lưu, xem trực tiếp PDF/ảnh & tải xuống ở trang Chi tiết, hộp thoại Lightbox phóng to ảnh, huy hiệu số tệp đính kèm trên bảng Danh sách; hoàn toàn không dùng inline style/script để tuân thủ CSP).
+  * Cập nhật `internal/web/static/app.js` & `style.css`: cộng dồn tệp qua nhiều lần chọn bằng `DataTransfer`, xem trước ảnh vừa chọn qua `URL.createObjectURL` (tự giải phóng bộ nhớ `revokeObjectURL`), pre-validate định dạng/dung lượng/số lượng, hoàn tác đánh dấu xóa, và Lightbox hỗ trợ phím `Esc`/bấm nền đóng.
+  * Bổ sung test giao diện & kiểm tra không vi phạm CSP trong `middleware_test.go` và `server_test.go`.
+* **GitHub Checkpoint:** Commit + push trọn gói Phần 11 lên nhánh `v2` và xác nhận GitHub Actions CI xanh trước khi sang Phần 12 (Dashboard `admin`).

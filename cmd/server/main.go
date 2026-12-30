@@ -25,7 +25,8 @@ import (
 )
 
 const (
-	defaultMaxBodyBytes   int64 = 1 << 20 // 1 MiB
+	defaultMaxBodyBytes   int64 = 1 << 20  // 1 MiB cho các route thường
+	uploadMaxBodyBytes    int64 = 26 << 20 // 26 MiB cho multipart upload tối đa 5 tệp × 5 MiB + overhead
 	healthCheckTimeout          = 3 * time.Second
 	gracefulShutdownLimit       = 10 * time.Second
 )
@@ -226,13 +227,20 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 }
 
 // buildRootHandler ghép /healthz (chạy SELECT 1) với webHandler, bọc bởi security headers,
-// recovery chống lộ stack trace và giới hạn kích thước body (http.MaxBytesReader).
+// recovery chống lộ stack trace và giới hạn kích thước body (1 MiB mặc định, 26 MiB riêng cho route upload multipart).
 func buildRootHandler(db *sql.DB, webHandler http.Handler, logger *slog.Logger, maxBodyBytes int64) http.Handler {
+	return buildRootHandlerWithLimits(db, webHandler, logger, maxBodyBytes, uploadMaxBodyBytes)
+}
+
+func buildRootHandlerWithLimits(db *sql.DB, webHandler http.Handler, logger *slog.Logger, maxBodyBytes, uploadLimit int64) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	if maxBodyBytes <= 0 {
 		maxBodyBytes = defaultMaxBodyBytes
+	}
+	if uploadLimit <= 0 {
+		uploadLimit = uploadMaxBodyBytes
 	}
 
 	mux := http.NewServeMux()
@@ -240,7 +248,7 @@ func buildRootHandler(db *sql.DB, webHandler http.Handler, logger *slog.Logger, 
 	mux.Handle("/", webHandler)
 
 	var h http.Handler = mux
-	h = maxBodyBytesMiddleware(maxBodyBytes, h)
+	h = maxBodyBytesMiddleware(maxBodyBytes, uploadLimit, h)
 	h = recoverMiddleware(logger, h)
 	h = securityHeadersMiddleware(h)
 	return h
@@ -269,7 +277,7 @@ func handleHealthz(db *sql.DB, logger *slog.Logger) http.HandlerFunc {
 }
 
 func securityHeadersMiddleware(next http.Handler) http.Handler {
-	const csp = "default-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+	const csp = "default-src 'self'; img-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -280,9 +288,32 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func maxBodyBytesMiddleware(limit int64, next http.Handler) http.Handler {
+func isMultipartUploadRequest(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if !strings.HasPrefix(ct, "multipart/form-data") {
+		return false
+	}
+	p := r.URL.Path
+	if p == "/tasks" {
+		return true
+	}
+	if strings.HasPrefix(p, "/tasks/") && strings.HasSuffix(p, "/edit") {
+		id := strings.TrimSuffix(strings.TrimPrefix(p, "/tasks/"), "/edit")
+		return id != "" && !strings.Contains(id, "/")
+	}
+	return false
+}
+
+func maxBodyBytesMiddleware(defaultLimit, uploadLimit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
+			limit := defaultLimit
+			if isMultipartUploadRequest(r) {
+				limit = uploadLimit
+			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
