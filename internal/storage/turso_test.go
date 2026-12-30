@@ -62,6 +62,8 @@ func TestTursoIntegration(t *testing.T) {
 	// 1. Add
 	t1, err := store.Add(ctx, model.Task{
 		Date:        testDate,
+		Requester:   "Nguyễn Thị Hằng",
+		Department:  "Phòng Kế Toán",
 		Module:      "Quản Lý Turso",
 		Summary:     "Kiểm tra thêm việc trên cloud",
 		Detail:      "Dữ liệu thử nghiệm tích hợp",
@@ -110,16 +112,18 @@ func TestTursoIntegration(t *testing.T) {
 		t.Fatalf("List(Date) sai thứ tự hoặc số lượng: %+v", listed)
 	}
 
-	vnListed, err := store.List(ctx, model.Filter{Date: testDate, Module: "quản lý"})
+	vnListed, err := store.List(ctx, model.Filter{Date: testDate, Requester: "hằng", Department: "kế toán", Module: "quản lý"})
 	if err != nil {
-		t.Fatalf("List(Module tiếng Việt) trên Turso lỗi = %v", err)
+		t.Fatalf("List(tiếng Việt) trên Turso lỗi = %v", err)
 	}
 	if len(vnListed) != 1 || vnListed[0].ID != t1.ID {
-		t.Errorf("List(Module='quản lý') trên Turso = %+v; mong muốn chỉ có %q", vnListed, t1.ID)
+		t.Errorf("List(tiếng Việt) trên Turso = %+v; mong muốn chỉ có %q", vnListed, t1.ID)
 	}
 
 	// 4. Update + Optimistic Locking (ErrConflict & ErrNotFound)
 	upd := t1
+	upd.Requester = "Trần Minh Quân"
+	upd.Department = "Phòng Vận Hành"
 	upd.Summary = "Đã cập nhật trên Turso"
 	upd.Status = model.StatusDone
 	if err := store.Update(ctx, upd); err != nil {
@@ -129,7 +133,7 @@ func TestTursoIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get() sau Update lỗi = %v", err)
 	}
-	if afterUpd.Version != 2 || afterUpd.Summary != "Đã cập nhật trên Turso" {
+	if afterUpd.Version != 2 || afterUpd.Summary != "Đã cập nhật trên Turso" || afterUpd.Requester != "Trần Minh Quân" || afterUpd.Department != "Phòng Vận Hành" {
 		t.Errorf("sau Update trên Turso không khớp: %+v", afterUpd)
 	}
 

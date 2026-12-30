@@ -58,9 +58,9 @@ func (s *SQLiteStorage) Add(ctx context.Context, t model.Task) (model.Task, erro
 	t.Version = 1
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO tasks (id, date, module, summary, detail, status, pic, updated_date, created_by, version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.Date, t.Module, t.Summary, t.Detail, string(t.Status), t.PIC, t.UpdatedDate, t.CreatedBy, t.Version,
+		INSERT INTO tasks (id, date, requester, department, module, summary, detail, status, pic, updated_date, created_by, version)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.Date, t.Requester, t.Department, t.Module, t.Summary, t.Detail, string(t.Status), t.PIC, t.UpdatedDate, t.CreatedBy, t.Version,
 	); err != nil {
 		return model.Task{}, fmt.Errorf("không thể lưu công việc %q: %w", t.ID, err)
 	}
@@ -75,7 +75,7 @@ func (s *SQLiteStorage) Add(ctx context.Context, t model.Task) (model.Task, erro
 // Get lấy chi tiết một công việc theo ID. Không tìm thấy sẽ trả về model.ErrNotFound.
 func (s *SQLiteStorage) Get(ctx context.Context, id string) (model.Task, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, date, module, summary, detail, status, pic, updated_date, created_by, version
+		SELECT id, date, requester, department, module, summary, detail, status, pic, updated_date, created_by, version
 		FROM tasks
 		WHERE id = ?`, id)
 
@@ -103,9 +103,9 @@ func (s *SQLiteStorage) Update(ctx context.Context, t model.Task) error {
 
 	res, err := tx.ExecContext(ctx, `
 		UPDATE tasks
-		SET date = ?, module = ?, summary = ?, detail = ?, status = ?, pic = ?, updated_date = ?, version = version + 1
+		SET date = ?, requester = ?, department = ?, module = ?, summary = ?, detail = ?, status = ?, pic = ?, updated_date = ?, version = version + 1
 		WHERE id = ? AND version = ?`,
-		t.Date, t.Module, t.Summary, t.Detail, string(t.Status), t.PIC, t.UpdatedDate, t.ID, t.Version,
+		t.Date, t.Requester, t.Department, t.Module, t.Summary, t.Detail, string(t.Status), t.PIC, t.UpdatedDate, t.ID, t.Version,
 	)
 	if err != nil {
 		return fmt.Errorf("không thể cập nhật công việc %q: %w", t.ID, err)
@@ -172,7 +172,7 @@ func (s *SQLiteStorage) List(ctx context.Context, f model.Filter) ([]model.Task,
 		args = append(args, st)
 	}
 
-	query := `SELECT id, date, module, summary, detail, status, pic, updated_date, created_by, version FROM tasks`
+	query := `SELECT id, date, requester, department, module, summary, detail, status, pic, updated_date, created_by, version FROM tasks`
 	if len(conditions) > 0 {
 		query += " WHERE " + strings.Join(conditions, " AND ")
 	}
@@ -215,6 +215,8 @@ func scanTask(sc taskScanner) (model.Task, error) {
 	err := sc.Scan(
 		&t.ID,
 		&t.Date,
+		&t.Requester,
+		&t.Department,
 		&t.Module,
 		&t.Summary,
 		&t.Detail,

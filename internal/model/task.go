@@ -42,6 +42,8 @@ func (s Status) IsValid() bool {
 type Task struct {
 	ID          string `json:"id"`
 	Date        string `json:"date"`
+	Requester   string `json:"requester"`
+	Department  string `json:"department"`
 	Module      string `json:"module"`
 	Summary     string `json:"summary"`
 	Detail      string `json:"detail"`

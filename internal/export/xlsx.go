@@ -23,6 +23,8 @@ var (
 	headers = []string{
 		"ID",
 		"Date",
+		"Người yêu cầu",
+		"Phòng ban",
 		"Module",
 		"Summary",
 		"Detail",
@@ -31,7 +33,7 @@ var (
 		"Updated Date",
 	}
 
-	colLetters = []string{"A", "B", "C", "D", "E", "F", "G", "H"}
+	colLetters = []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}
 
 	vnLocation = loadVietnamLocation()
 )
@@ -154,6 +156,8 @@ func buildSheetXML(tasks []model.Task) ([]byte, error) {
 		rowValues := []string{
 			task.ID,
 			task.Date,
+			task.Requester,
+			task.Department,
 			task.Module,
 			task.Summary,
 			task.Detail,

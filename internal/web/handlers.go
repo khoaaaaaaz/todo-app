@@ -184,9 +184,11 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func filterFromRequest(r *http.Request) model.Filter {
 	q := r.URL.Query()
 	return model.Filter{
-		Date:   strings.TrimSpace(q.Get("date")),
-		Status: model.Status(strings.TrimSpace(q.Get("status"))),
-		Module: strings.TrimSpace(q.Get("module")),
+		Date:       strings.TrimSpace(q.Get("date")),
+		Requester:  strings.TrimSpace(q.Get("requester")),
+		Department: strings.TrimSpace(q.Get("department")),
+		Status:     model.Status(strings.TrimSpace(q.Get("status"))),
+		Module:     strings.TrimSpace(q.Get("module")),
 	}
 }
 
@@ -194,6 +196,12 @@ func buildExportURL(f model.Filter) string {
 	v := url.Values{}
 	if f.Date != "" {
 		v.Set("date", f.Date)
+	}
+	if f.Requester != "" {
+		v.Set("requester", f.Requester)
+	}
+	if f.Department != "" {
+		v.Set("department", f.Department)
 	}
 	if f.Status != "" {
 		v.Set("status", string(f.Status))
@@ -307,12 +315,14 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	input := model.Task{
-		Date:    strings.TrimSpace(r.PostFormValue("date")),
-		Module:  strings.TrimSpace(r.PostFormValue("module")),
-		Summary: strings.TrimSpace(r.PostFormValue("summary")),
-		Detail:  r.PostFormValue("detail"),
-		Status:  model.Status(strings.TrimSpace(r.PostFormValue("status"))),
-		PIC:     strings.TrimSpace(r.PostFormValue("pic")),
+		Date:       strings.TrimSpace(r.PostFormValue("date")),
+		Requester:  strings.TrimSpace(r.PostFormValue("requester")),
+		Department: strings.TrimSpace(r.PostFormValue("department")),
+		Module:     strings.TrimSpace(r.PostFormValue("module")),
+		Summary:    strings.TrimSpace(r.PostFormValue("summary")),
+		Detail:     r.PostFormValue("detail"),
+		Status:     model.Status(strings.TrimSpace(r.PostFormValue("status"))),
+		PIC:        strings.TrimSpace(r.PostFormValue("pic")),
 	}
 
 	if _, err := s.tasks.Add(r.Context(), actor, input); err != nil {
@@ -372,14 +382,16 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	input := model.Task{
-		ID:      id,
-		Date:    strings.TrimSpace(r.PostFormValue("date")),
-		Module:  strings.TrimSpace(r.PostFormValue("module")),
-		Summary: strings.TrimSpace(r.PostFormValue("summary")),
-		Detail:  r.PostFormValue("detail"),
-		Status:  model.Status(strings.TrimSpace(r.PostFormValue("status"))),
-		PIC:     strings.TrimSpace(r.PostFormValue("pic")),
-		Version: version,
+		ID:         id,
+		Date:       strings.TrimSpace(r.PostFormValue("date")),
+		Requester:  strings.TrimSpace(r.PostFormValue("requester")),
+		Department: strings.TrimSpace(r.PostFormValue("department")),
+		Module:     strings.TrimSpace(r.PostFormValue("module")),
+		Summary:    strings.TrimSpace(r.PostFormValue("summary")),
+		Detail:     r.PostFormValue("detail"),
+		Status:     model.Status(strings.TrimSpace(r.PostFormValue("status"))),
+		PIC:        strings.TrimSpace(r.PostFormValue("pic")),
+		Version:    version,
 	}
 
 	if err := s.tasks.Update(r.Context(), actor, input); err != nil {

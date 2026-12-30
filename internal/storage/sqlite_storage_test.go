@@ -36,6 +36,8 @@ func TestSQLiteStorage_AddGetAndPersistAcrossReopen(t *testing.T) {
 
 	added, err := store1.Add(ctx, model.Task{
 		Date:        "2026-12-30",
+		Requester:   "Nguyễn Văn An",
+		Department:  "Phòng Kế Toán",
 		Module:      "Quản Lý Người Dùng",
 		Summary:     "Tạo trang đăng nhập",
 		Detail:      "Hỗ trợ cookie HttpOnly",
@@ -172,6 +174,8 @@ func TestSQLiteStorage_UpdateOptimisticLockingAndNotFound(t *testing.T) {
 
 	added, err := store.Add(ctx, model.Task{
 		Date:        "2026-12-30",
+		Requester:   "Anh Minh",
+		Department:  "Kinh Doanh",
 		Module:      "Auth",
 		Summary:     "Bản gốc",
 		Status:      model.StatusNew,
@@ -183,9 +187,11 @@ func TestSQLiteStorage_UpdateOptimisticLockingAndNotFound(t *testing.T) {
 		t.Fatalf("Add() lỗi = %v", err)
 	}
 
-	// Sửa thành công với version = 1 (cho phép sửa Date nhưng giữ nguyên ID và CreatedBy)
+	// Sửa thành công với version = 1 (cho phép sửa Date, Requester, Department nhưng giữ nguyên ID và CreatedBy)
 	updated := added
 	updated.Date = "2026-12-31"
+	updated.Requester = "Chị Hoa"
+	updated.Department = "Phòng Nhân Sự"
 	updated.Summary = "Bản đã sửa"
 	updated.Status = model.StatusInProgress
 	updated.UpdatedDate = "2026-12-31"
@@ -202,7 +208,7 @@ func TestSQLiteStorage_UpdateOptimisticLockingAndNotFound(t *testing.T) {
 	if got.Version != 2 {
 		t.Errorf("Version sau Update = %d; mong muốn 2", got.Version)
 	}
-	if got.ID != added.ID || got.Date != "2026-12-31" || got.Summary != "Bản đã sửa" {
+	if got.ID != added.ID || got.Date != "2026-12-31" || got.Summary != "Bản đã sửa" || got.Requester != "Chị Hoa" || got.Department != "Phòng Nhân Sự" {
 		t.Errorf("dữ liệu sau Update không khớp: %+v", got)
 	}
 	if got.CreatedBy != "khoa" {
@@ -229,9 +235,9 @@ func TestSQLiteStorage_ListOrderAndVietnameseFilter(t *testing.T) {
 	store, _, _ := openTestStorage(t)
 
 	seed := []model.Task{
-		{Date: "2026-12-28", Module: "Quản Lý Tài Khoản", Summary: "Việc A", Status: model.StatusNew, UpdatedDate: "2026-12-28", CreatedBy: "khoa"},
-		{Date: "2026-12-30", Module: "kế toán tổng hợp", Summary: "Việc B", Status: model.StatusDone, UpdatedDate: "2026-12-30", CreatedBy: "khoa"},
-		{Date: "2026-12-30", Module: "Hệ thống Quản lý Auth", Summary: "Việc C", Status: model.StatusInProgress, UpdatedDate: "2026-12-30", CreatedBy: "lan"},
+		{Date: "2026-12-28", Requester: "Nguyễn Văn An", Department: "Phòng Hành Chính", Module: "Quản Lý Tài Khoản", Summary: "Việc A", Status: model.StatusNew, UpdatedDate: "2026-12-28", CreatedBy: "khoa"},
+		{Date: "2026-12-30", Requester: "Trần Thị Bích", Department: "Phòng Kế Toán", Module: "kế toán tổng hợp", Summary: "Việc B", Status: model.StatusDone, UpdatedDate: "2026-12-30", CreatedBy: "khoa"},
+		{Date: "2026-12-30", Requester: "Lê Quốc Cường", Department: "Phòng Công Nghệ Thông Tin", Module: "Hệ thống Quản lý Auth", Summary: "Việc C", Status: model.StatusInProgress, UpdatedDate: "2026-12-30", CreatedBy: "lan"},
 	}
 
 	var ids []string
@@ -278,11 +284,22 @@ func TestSQLiteStorage_ListOrderAndVietnameseFilter(t *testing.T) {
 		t.Errorf("lọc tiếng Việt không đúng: %+v", vnFiltered)
 	}
 
-	// 3. Kết hợp AND: Date + Status + Module
+	byRequester, err := store.List(ctx, model.Filter{Requester: "thị bích"})
+	if err != nil || len(byRequester) != 1 || byRequester[0].ID != ids[1] {
+		t.Errorf("lọc Requester tiếng Việt không đúng: (%+v, %v)", byRequester, err)
+	}
+	byDepartment, err := store.List(ctx, model.Filter{Department: "CÔNG NGHỆ"})
+	if err != nil || len(byDepartment) != 1 || byDepartment[0].ID != ids[2] {
+		t.Errorf("lọc Department tiếng Việt không đúng: (%+v, %v)", byDepartment, err)
+	}
+
+	// 3. Kết hợp AND: Date + Requester + Department + Status + Module
 	combined, err := store.List(ctx, model.Filter{
-		Date:   "2026-12-30",
-		Status: model.StatusInProgress,
-		Module: "QUẢN LÝ",
+		Date:       "2026-12-30",
+		Requester:  "cường",
+		Department: "thông tin",
+		Status:     model.StatusInProgress,
+		Module:     "QUẢN LÝ",
 	})
 	if err != nil {
 		t.Fatalf("List(combined) lỗi = %v", err)

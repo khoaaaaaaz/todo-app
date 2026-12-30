@@ -443,3 +443,44 @@ func TestTaskService_ConcurrentActorsRaceFree(t *testing.T) {
 		t.Errorf("tổng số việc = %d; mong muốn 30", len(all))
 	}
 }
+
+func TestTaskService_RequesterAndDepartment(t *testing.T) {
+	ctx := context.Background()
+	svc := NewTaskService(newMockStorage(), func() time.Time {
+		return time.Date(2026, 12, 30, 10, 0, 0, 0, vnLocation)
+	}, nil)
+	member := model.User{Username: "khoa", Role: model.RoleMember}
+
+	created, err := svc.Add(ctx, member, model.Task{
+		Requester:  "  Nguyễn Thị Mai  ",
+		Department: "  Phòng Kế Toán  ",
+		Module:     "Hóa Đơn",
+		Summary:    "Xuất báo cáo cuối năm",
+	})
+	if err != nil {
+		t.Fatalf("Add() lỗi = %v", err)
+	}
+	if created.Requester != "Nguyễn Thị Mai" || created.Department != "Phòng Kế Toán" {
+		t.Errorf("Requester/Department sau Add = (%q, %q); mong muốn đã cắt khoảng trắng", created.Requester, created.Department)
+	}
+
+	filtered, err := svc.List(ctx, member, model.Filter{Requester: "thị mai", Department: "KẾ TOÁN"})
+	if err != nil || len(filtered) != 1 || filtered[0].ID != created.ID {
+		t.Fatalf("List() lọc Requester/Department = (%+v, %v); mong muốn khớp %q", filtered, err, created.ID)
+	}
+
+	upd := created
+	upd.Requester = "  Trần Văn Nam "
+	upd.Department = " Phòng Nhân Sự "
+	if err := svc.Update(ctx, member, upd); err != nil {
+		t.Fatalf("Update() lỗi = %v", err)
+	}
+
+	got, err := svc.Get(ctx, member, created.ID)
+	if err != nil {
+		t.Fatalf("Get() lỗi = %v", err)
+	}
+	if got.Requester != "Trần Văn Nam" || got.Department != "Phòng Nhân Sự" {
+		t.Errorf("Requester/Department sau Update = (%q, %q)", got.Requester, got.Department)
+	}
+}

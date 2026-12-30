@@ -78,7 +78,7 @@ h2 {
 }
 
 .topbar-inner {
-  max-width: 1240px;
+  max-width: 1380px;
   min-height: var(--topbar-h);
   margin: 0 auto;
   padding: 0.5rem 1.5rem;
@@ -187,7 +187,7 @@ h2 {
 
 /* ---------- Bố cục ---------- */
 .container {
-  max-width: 1240px;
+  max-width: 1380px;
   margin: 0 auto;
   padding: 2rem 1.5rem 3rem;
 }
@@ -457,6 +457,10 @@ h2 {
   align-items: start;
 }
 
+.form-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .form-group {
   margin-bottom: 1.15rem;
 }
@@ -539,13 +543,17 @@ textarea {
 /* ---------- Bộ lọc ---------- */
 .filter-form {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-  gap: 1rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem 1rem;
   align-items: end;
 }
 
 .filter-form .form-group {
   margin-bottom: 0;
+}
+
+.filter-form .filter-actions {
+  justify-content: flex-start;
 }
 
 .filter-form .filter-actions .btn {
@@ -896,6 +904,10 @@ td.cell-actions .actions {
     grid-template-columns: 1fr;
   }
 
+  .form-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .filter-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -969,7 +981,8 @@ td.cell-actions .actions {
     font-size: 16px;
   }
 
-  .form-grid {
+  .form-grid,
+  .form-grid-3 {
     grid-template-columns: 1fr;
   }
 

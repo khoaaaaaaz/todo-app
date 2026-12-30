@@ -22,7 +22,7 @@ Cập nhật sau mỗi bước hoàn thành.
 
 | Phần | Nội dung | Trạng thái | Ghi chú / Checkpoint |
 | :--- | :--- | :---: | :--- |
-| **Phần 10** | Thêm trường `Người yêu cầu` & `Phòng ban` (cạnh cột `Date`) | **Chưa làm** | Nhánh `v2`: Bước 10.1 (Model, Migration `002`, Storage, Service) → Bước 10.2 (Web, Export `.xlsx` 10 cột) |
+| **Phần 10** | Thêm trường `Người yêu cầu` & `Phòng ban` (cạnh cột `Date`) | **Hoàn thành** | Nhánh `v2`: Xong Bước 10.1 (Model, Migration `002`, Storage, Service) & Bước 10.2 (Web 10 cột + lọc + Export `.xlsx` 10 cột) |
 | **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Chưa làm** | Nhánh `v2`: Bước 11.1 (Model/Validator + lưu nguyên tử 1-tx + test 5 MiB trên Turso thật) → Bước 11.2 (Service + 26 MiB multipart + timeout + Preview/Download) → Bước 11.3 (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
 | **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Chưa làm** | Nhánh `v2`: Bước 12.1 (`DashboardStats` + Service RBAC) → Bước 12.2 (`/admin/dashboard` KPI + ma trận) |
 | **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Chưa làm** | Hoàn thiện thẩm mỹ kiểu Todoist/ClickUp, dump/restore Turso + test migration `002` trước, merge `v2` → `main`, deploy thủ công & tag `v2.0.0` |
@@ -112,6 +112,17 @@ Cập nhật sau mỗi bước hoàn thành.
 
 ---
 
-## Nhật ký Giai đoạn 2 (`v2.0.0`) — Chờ xác nhận kế hoạch để bắt đầu
-* Đã cập nhật kế hoạch Phần 10–13 trong `final_go_plan.md`, `README.md`, `docs/progress.md`, `docs/structure.md`.
-* Sẵn sàng bắt đầu từ **Bước 10.1** (bổ sung `Requester` & `Department` ở tầng Model, Migration `002`, Storage và Service) ngay khi người dùng xác nhận.
+## Nhật ký Giai đoạn 2 (`v2.0.0` — nhánh `v2`)
+
+### Phần 10: Bổ sung trường `Người yêu cầu` & `Phòng ban` — Hoàn thành
+* **Bước 10.1 (Hoàn thành):**
+  * Cập nhật `internal/model/task.go` & `task_test.go`: thêm `Task.Requester` (`json:"requester"`) và `Task.Department` (`json:"department"`) ngay sau `Date` (cho phép trống).
+  * Cập nhật `internal/model/filter.go` & `filter_test.go`: bổ sung lọc tùy chọn `Requester` và `Department` theo chuỗi con tiếng Việt không phân biệt hoa thường kết hợp `AND` (`coverage: 100.0%`).
+  * Tạo migration `internal/storage/migrations/002_requester_department_attachments.sql`: thêm cột `requester`, `department` (`TEXT NOT NULL DEFAULT ''`) vào `tasks`, tạo bảng `task_attachments` (`ON DELETE CASCADE`) và index `idx_task_attachments_task_id`.
+  * Cập nhật `internal/storage/sqlite_storage.go`, `db_test.go`, `sqlite_storage_test.go`, `turso_test.go`: lưu/đọc/sửa/lọc `requester` & `department`, bổ sung test nâng cấp trực tiếp từ `001 → 002` trên DB đã có task cũ (`TestMigrate_Upgrade001To002PreservesExistingTasks`, không mất dữ liệu).
+  * Cập nhật `internal/service/task_service.go` & `task_service_test.go`: cắt khoảng trắng đầu/cuối cho `Requester` & `Department` ở `Add`/`Update` và kiểm thử đầy đủ (`coverage: 97.5%`).
+* **Bước 10.2 (Hoàn thành):**
+  * Cập nhật `internal/web/handlers.go`, `tasks_list.html`, `task_form.html`, `task_detail.html`, `style.css`: hiển thị 2 cột **`Người yêu cầu`** và **`Phòng ban`** ngay sau cột `Date`, bổ sung 2 ô nhập trong form Thêm/Sửa (lưới 3 cột gọn gàng) và 2 ô lọc tiếng Việt (tự truyền vào link Xuất Excel).
+  * Cập nhật `internal/export/xlsx.go` & `xlsx_test.go`: xuất đủ 10 cột (`A`..`J`, có `Người yêu cầu` & `Phòng ban` ngay sau `Date`, `coverage: 80.0%`).
+  * Bổ sung kiểm thử `httptest` trong `middleware_test.go` & `server_test.go` kiểm tra đúng thứ tự 10 cột, CRUD + lọc tiếng Việt + xuất Excel (`coverage: 79.5%`).
+* **GitHub Checkpoint:** Commit + push Phần 10 lên nhánh `v2` và xác nhận GitHub Actions CI xanh trước khi sang Phần 11 (File đính kèm).

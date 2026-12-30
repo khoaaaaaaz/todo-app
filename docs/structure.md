@@ -49,9 +49,9 @@ todo-app/
     │   └── xlsx_test.go        # Unit test zip.NewReader, xml.Unmarshal, tiếng Việt, ký tự điều khiển, header tải file
     ├── model/
     │   ├── errors.go           # 5 sentinel errors tiếng Việt (ErrNotFound, ErrForbidden, ErrConflict, ErrLimit, ErrInvalidInput)
-    │   ├── filter.go           # Bộ lọc Task (Date, Status, Module tiếng Việt không phân biệt hoa thường)
+    │   ├── filter.go           # Bộ lọc Task (Date, Requester, Department, Status, Module tiếng Việt không phân biệt hoa thường)
     │   ├── filter_test.go      # Unit test Filter.Validate và Filter.Match
-    │   ├── task.go             # Struct Task, Status (6 giá trị), DateLayout, Validate, NewID
+    │   ├── task.go             # Struct Task (gồm Requester, Department), Status (6 giá trị), DateLayout, Validate, NewID
     │   ├── task_test.go        # Unit test Status, Task.Validate, NewID
     │   ├── user.go             # Role, User, chuẩn hóa/kiểm tra username & password, hàm phân quyền thuần túy
     │   └── user_test.go        # Unit test bảng phân quyền 3 vai trò và validation tài khoản
@@ -66,7 +66,8 @@ todo-app/
         ├── sqlite_storage_test.go  # Unit test đầy đủ 5 hàm trên SQLite cục bộ (t.TempDir)
         ├── turso_test.go           # Test tích hợp trên Turso thật (tự t.Skip khi không có APP_TEST_DB_URL/TOKEN)
         └── migrations/
-            └── 001_init.sql        # Khởi tạo bảng tasks, counters, users, sessions và index
+            ├── 001_init.sql                              # Khởi tạo bảng tasks, counters, users, sessions và index
+            └── 002_requester_department_attachments.sql  # Thêm cột requester, department và bảng task_attachments (ON DELETE CASCADE)
     └── web/
         ├── events.go               # eventBroker + SSE (GET /tasks/events) cập nhật danh sách trực tiếp không cần F5
         ├── handlers.go             # Toàn bộ HTTP handler: Auth, Task CRUD (PRG 303, flash cookie 1 lần, 403/404/409), Đổi MK, Quản lý user
@@ -114,13 +115,13 @@ todo-app/
 * `auth.go`: Quản lý phiên bằng `rand.Text()` (lưu SHA-256 trong `sessions`), cookie `HttpOnly`/`Secure`/`SameSite=Lax`, xác thực luôn `JOIN` `sessions` + `users`, quản lý user cho `admin` (chống khóa/hạ quyền `admin` cuối cùng trong 1 transaction), và `CreateAdminFromEnv` khởi tạo admin đầu tiên từ biến môi trường không lộ mật khẩu.
 
 ### `internal/web`
-* `templates.go` + `templates/` + `static/style.css`: Nhúng toàn bộ HTML/CSS vào binary qua `embed.FS`, tự động chống XSS bằng `html/template`, cắt cột `Detail` theo `rune` (`truncateRunes`), giữ nguyên 8 tiêu đề cột tiếng Anh, và đệm đầu ra qua `bytes.Buffer` trước khi gửi HTTP.
+* `templates.go` + `templates/` + `static/style.css`: Nhúng toàn bộ HTML/CSS vào binary qua `embed.FS`, tự động chống XSS bằng `html/template`, cắt cột `Detail` theo `rune` (`truncateRunes`), hiển thị đủ 10 cột (`ID`, `Date`, `Người yêu cầu`, `Phòng ban`, `Module`, `Summary`, `Detail`, `Status`, `PIC`, `Updated Date`), và đệm đầu ra qua `bytes.Buffer` trước khi gửi HTTP.
 * `middleware.go`: Middleware `requireAuth`, `requireAdmin` và bảo vệ CSRF bằng `http.CrossOriginProtection` chuẩn Go.
 * `server.go` + `handlers.go`: Routing theo method trên `http.ServeMux`, áp dụng PRG (`303 See Other`) sau mọi `POST` thành công, trả đúng mã lỗi `400/401/403/404/409/429/500`, không lộ lỗi SQL ra trình duyệt, và gắn mặc định `GET /tasks/export` tới `internal/export`.
 * `server_test.go`: Bộ kiểm thử tích hợp end-to-end bằng `net/http/httptest` cho cả 3 vai trò (`viewer`, `member`, `admin`), CSRF, PRG `303`, Optimistic Locking `409`, đổi mật khẩu và tải file `.xlsx`.
 
 ### `internal/export`
-* Tạo tệp Excel `.xlsx` chuẩn OOXML thuần Go không cần thư viện ngoài bằng `archive/zip` + `encoding/xml` (đủ 5 file XML chuẩn).
+* Tạo tệp Excel `.xlsx` chuẩn OOXML thuần Go không cần thư viện ngoài bằng `archive/zip` + `encoding/xml` (đủ 5 file XML chuẩn, đủ 10 cột `A`..`J` gồm `Người yêu cầu` và `Phòng ban` ngay sau `Date`).
 * Lọc ký tự điều khiển XML 1.0 không hợp lệ (`SanitizeXML10`), dùng ô `inlineStr` kèm `xml:space="preserve"` tránh lỗi công thức/CSV injection, và cung cấp `NewHTTPHandler` gắn tên tệp `tasks_YYYYMMDD_HHMMSS.xlsx` theo giờ Việt Nam.
 
 ### `cmd/server`
@@ -128,9 +129,8 @@ todo-app/
 * Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
 * Hỗ trợ chế độ CLI `-create-admin` (đọc env vars không in/log mật khẩu) và `-backup <file>` (`VACUUM INTO` cho SQLite cục bộ).
 
-## Thành phần dự kiến bổ sung ở Giai đoạn 2 (`v2.0.0` — Phần 10 → 13, trên nhánh `v2`)
+## Thành phần dự kiến bổ sung tiếp ở Giai đoạn 2 (`v2.0.0` — Phần 11 → 13, trên nhánh `v2`)
 * `internal/model/attachment.go` & `dashboard.go`: Kiểu dữ liệu `Attachment`, bộ kiểm tra tệp (≤5 MiB/tệp, ≤5 tệp/việc + magic bytes PDF/DOC/DOCX/XLS/XLSX/PNG/JPEG), và `DashboardStats`.
-* `internal/storage/migrations/002_requester_department_attachments.sql`: Thêm cột `requester`, `department` vào `tasks` và tạo bảng `task_attachments` (`ON DELETE CASCADE`).
 * `internal/storage/attachment_storage.go`: Lưu/đọc tệp đính kèm trong SQLite / Turso (thêm/sửa việc + thêm/xóa đính kèm nguyên tử trong 1 transaction, tăng `version` & `updated_date`; `ListAttachments` không đọc cột `data`).
 * `internal/web/templates/dashboard.html`: Trang Dashboard thống kê KPI & ma trận `Module × Status` dành riêng cho `admin`.
 * `internal/web/static/app.js` & `style.css`: Nâng cấp thẻ đính kèm kiểu Microsoft Teams (kéo-thả, cộng dồn tệp qua `DataTransfer`, đánh dấu xóa có hoàn tác, ảnh thu nhỏ, hộp thoại xem ảnh Lightbox) và giao diện Business Task App.

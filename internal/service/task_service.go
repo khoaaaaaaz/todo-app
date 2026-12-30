@@ -75,6 +75,9 @@ func (s *TaskService) Add(ctx context.Context, actor model.User, t model.Task) (
 		t.Date = today
 	}
 
+	t.Requester = strings.TrimSpace(t.Requester)
+	t.Department = strings.TrimSpace(t.Department)
+
 	t.Status = model.Status(strings.TrimSpace(string(t.Status)))
 	if t.Status == "" {
 		t.Status = model.StatusNew
@@ -153,6 +156,8 @@ func (s *TaskService) Update(ctx context.Context, actor model.User, t model.Task
 	t.ID = existing.ID
 	t.CreatedBy = existing.CreatedBy
 	t.Date = strings.TrimSpace(t.Date)
+	t.Requester = strings.TrimSpace(t.Requester)
+	t.Department = strings.TrimSpace(t.Department)
 	t.Status = model.Status(strings.TrimSpace(string(t.Status)))
 	t.UpdatedDate = s.todayVN()
 

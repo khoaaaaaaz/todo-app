@@ -33,6 +33,10 @@
       <dd><span class="badge {{statusClass .Task.Status}}">{{.Task.Status}}</span></dd>
       <dt>Date</dt>
       <dd class="mono">{{.Task.Date}}</dd>
+      <dt>Người yêu cầu</dt>
+      <dd>{{if .Task.Requester}}{{.Task.Requester}}{{else}}<span class="empty-text">—</span>{{end}}</dd>
+      <dt>Phòng ban</dt>
+      <dd>{{if .Task.Department}}{{.Task.Department}}{{else}}<span class="empty-text">—</span>{{end}}</dd>
       <dt>Module</dt>
       <dd>{{if .Task.Module}}{{.Task.Module}}{{else}}<span class="empty-text">—</span>{{end}}</dd>
       <dt>PIC</dt>

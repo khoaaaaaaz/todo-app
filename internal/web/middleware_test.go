@@ -70,6 +70,8 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 	sampleTask := model.Task{
 		ID:          "2026.12.30.001",
 		Date:        "2026-12-30",
+		Requester:   "Nguyễn Văn An",
+		Department:  "Phòng Kế Toán",
 		Module:      "Auth",
 		Summary:     xssPayload,
 		Detail:      "Chi tiết công việc tiếng Việt có dấu dài hơn bình thường",
@@ -142,14 +144,33 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 				t.Errorf("template %s không escape XSS payload: %s", tc.page, body)
 			}
 			if tc.page == "tasks_list.html" {
-				for _, col := range []string{"<th>ID</th>", "<th>Date</th>", "<th>Module</th>", "<th>Summary</th>", "<th>Detail</th>", "<th>Status</th>", "<th>PIC</th>", "<th>Updated Date</th>"} {
-					if !strings.Contains(body, col) {
+				cols := []string{"<th>ID</th>", "<th>Date</th>", "<th>Người yêu cầu</th>", "<th>Phòng ban</th>", "<th>Module</th>", "<th>Summary</th>", "<th>Detail</th>", "<th>Status</th>", "<th>PIC</th>", "<th>Updated Date</th>"}
+				prevIdx := -1
+				for _, col := range cols {
+					idx := strings.Index(body, col)
+					if idx < 0 {
 						t.Errorf("tasks_list.html thiếu cột bắt buộc %s", col)
+						continue
+					}
+					if idx <= prevIdx {
+						t.Errorf("tasks_list.html sai thứ tự cột tại %s", col)
+					}
+					prevIdx = idx
+				}
+			}
+			if tc.page == "task_form.html" {
+				for _, needle := range []string{`name="version" value="3"`, `name="requester"`, `name="department"`} {
+					if !strings.Contains(body, needle) {
+						t.Errorf("task_form.html thiếu trường bắt buộc %s", needle)
 					}
 				}
 			}
-			if tc.page == "task_form.html" && !strings.Contains(body, `name="version" value="3"`) {
-				t.Errorf("task_form.html thiếu input ẩn version khi sửa")
+			if tc.page == "task_detail.html" {
+				for _, needle := range []string{"Nguyễn Văn An", "Phòng Kế Toán"} {
+					if !strings.Contains(body, needle) {
+						t.Errorf("task_detail.html thiếu thông tin %q", needle)
+					}
+				}
 			}
 		})
 	}

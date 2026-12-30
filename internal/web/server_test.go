@@ -232,14 +232,16 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 		t.Errorf("POST /tasks thiếu Summary status = %d; mong muốn 400", recInvalid.Code)
 	}
 
-	// 3. Thêm hợp lệ -> PRG 303 See Other về /tasks sạch + cookie flash 1 lần
+	// 3. Thêm hợp lệ (gồm Người yêu cầu & Phòng ban) -> PRG 303 See Other về /tasks sạch + cookie flash 1 lần
 	recCreate := doFormPost(env.server, "/tasks", url.Values{
-		"date":    {"2026-12-30"},
-		"module":  {"Quản Lý Web"},
-		"summary": {"Xây dựng giao diện HTML"},
-		"detail":  {"Chi tiết công việc tiếng Việt có dấu rất dài để kiểm tra việc cắt rune"},
-		"status":  {"In Progress"},
-		"pic":     {"Khoa"},
+		"date":       {"2026-12-30"},
+		"requester":  {"Nguyễn Thị Hằng"},
+		"department": {"Phòng Kế Toán"},
+		"module":     {"Quản Lý Web"},
+		"summary":    {"Xây dựng giao diện HTML"},
+		"detail":     {"Chi tiết công việc tiếng Việt có dấu rất dài để kiểm tra việc cắt rune"},
+		"status":     {"In Progress"},
+		"pic":        {"Khoa"},
 	}, cookie)
 	if recCreate.Code != http.StatusSeeOther || recCreate.Header().Get("Location") != "/tasks" {
 		t.Fatalf("POST /tasks = (%d, %q); mong muốn (303, /tasks)", recCreate.Code, recCreate.Header().Get("Location"))
@@ -249,14 +251,14 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 		t.Fatalf("POST /tasks phải gắn cookie flash created, nhận: %+v", createFlash)
 	}
 
-	// 4. Người vừa tạo tải /tasks kèm flash cookie -> thấy thông báo ĐÚNG 1 LẦN và cookie bị xóa (MaxAge == -1)
-	recList := doGet(env.server, "/tasks?module=qu%E1%BA%A3n+l%C3%BD", cookie, createFlash)
+	// 4. Người vừa tạo tải /tasks kèm bộ lọc tiếng Việt (module, requester, department) + flash cookie -> thấy thông báo ĐÚNG 1 LẦN
+	recList := doGet(env.server, "/tasks?module="+url.QueryEscape("quản lý")+"&requester="+url.QueryEscape("hằng")+"&department="+url.QueryEscape("kế toán"), cookie, createFlash)
 	if recList.Code != http.StatusOK {
 		t.Fatalf("GET /tasks status = %d; mong muốn 200", recList.Code)
 	}
 	body := recList.Body.String()
-	if !strings.Contains(body, "2026.12.30.001") || !strings.Contains(body, "Đã thêm công việc mới thành công.") {
-		t.Errorf("danh sách thiếu task hoặc thông báo flash")
+	if !strings.Contains(body, "2026.12.30.001") || !strings.Contains(body, "Nguyễn Thị Hằng") || !strings.Contains(body, "Phòng Kế Toán") || !strings.Contains(body, "Đã thêm công việc mới thành công.") {
+		t.Errorf("danh sách thiếu task, Người yêu cầu, Phòng ban hoặc thông báo flash")
 	}
 	if clearedFlash := findCookie(recList, flashCookieName); clearedFlash == nil || clearedFlash.MaxAge != -1 {
 		t.Errorf("cookie flash phải bị xóa ngay sau khi hiển thị 1 lần, nhận: %+v", clearedFlash)
@@ -288,11 +290,13 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 	}
 
 	recUpdate1 := doFormPost(env.server, "/tasks/2026.12.30.001/edit", url.Values{
-		"version": {"1"},
-		"date":    {"2026-12-30"},
-		"module":  {"Quản Lý Web"},
-		"summary": {"Đã cập nhật lần 1"},
-		"status":  {"Done"},
+		"version":    {"1"},
+		"date":       {"2026-12-30"},
+		"requester":  {"Trần Văn Nam"},
+		"department": {"Phòng Nhân Sự"},
+		"module":     {"Quản Lý Web"},
+		"summary":    {"Đã cập nhật lần 1"},
+		"status":     {"Done"},
 	}, cookie)
 	if recUpdate1.Code != http.StatusSeeOther || recUpdate1.Header().Get("Location") != "/tasks/2026.12.30.001" {
 		t.Fatalf("POST /tasks/.../edit = (%d, %q); mong muốn (303, /tasks/2026.12.30.001)", recUpdate1.Code, recUpdate1.Header().Get("Location"))
@@ -307,10 +311,10 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 	if recConflict.Code != http.StatusConflict {
 		t.Errorf("POST /tasks/.../edit với version cũ status = %d; mong muốn 409 Conflict", recConflict.Code)
 	}
-	// Xác nhận bản ghi không bị ghi đè sau khi trả 409 (TASK-11)
+	// Xác nhận bản ghi không bị ghi đè sau khi trả 409 (TASK-11) và giữ đúng Requester/Department vừa cập nhật
 	afterConflict := doGet(env.server, "/tasks/2026.12.30.001", cookie)
-	if !strings.Contains(afterConflict.Body.String(), "Đã cập nhật lần 1") || strings.Contains(afterConflict.Body.String(), "Người khác ghi đè") {
-		t.Errorf("dữ liệu bị ghi đè sau 409 Conflict")
+	if !strings.Contains(afterConflict.Body.String(), "Đã cập nhật lần 1") || !strings.Contains(afterConflict.Body.String(), "Trần Văn Nam") || !strings.Contains(afterConflict.Body.String(), "Phòng Nhân Sự") || strings.Contains(afterConflict.Body.String(), "Người khác ghi đè") {
+		t.Errorf("dữ liệu bị ghi đè hoặc thiếu Người yêu cầu/Phòng ban sau 409 Conflict")
 	}
 
 	// 7. Xác nhận xóa & POST xóa -> PRG 303 -> sau đó GET báo 404
@@ -559,14 +563,16 @@ func TestWeb_DefaultXLSXExportEndToEnd(t *testing.T) {
 	}
 
 	if _, err := env.taskSvc.Add(ctx, env.admin, model.Task{
-		Date:    "2026-12-30",
-		Module:  "Quản Lý",
-		Summary: "Xuất báo cáo cuối năm",
+		Date:       "2026-12-30",
+		Requester:  "Lê Minh Tâm",
+		Department: "Phòng Tài Chính",
+		Module:     "Quản Lý",
+		Summary:    "Xuất báo cáo cuối năm",
 	}); err != nil {
 		t.Fatalf("Add() lỗi = %v", err)
 	}
 
-	rec := doGet(env.server, "/tasks/export?module=qu%E1%BA%A3n+l%C3%BD", adminCookie)
+	rec := doGet(env.server, "/tasks/export?module="+url.QueryEscape("quản lý")+"&requester="+url.QueryEscape("tâm")+"&department="+url.QueryEscape("tài chính"), adminCookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /tasks/export status = %d; mong muốn 200", rec.Code)
 	}

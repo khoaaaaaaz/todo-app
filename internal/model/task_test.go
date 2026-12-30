@@ -53,6 +53,8 @@ func TestTask_Validate(t *testing.T) {
 			name: "hợp lệ đầy đủ thông tin",
 			task: Task{
 				Date:        "2026-12-29",
+				Requester:   "Nguyễn Văn An",
+				Department:  "Phòng Kế Toán",
 				Module:      "Auth",
 				Summary:     "Sửa lỗi đăng nhập",
 				Detail:      "Kiểm tra token hết hạn",
@@ -65,7 +67,7 @@ func TestTask_Validate(t *testing.T) {
 			wantErrIs: nil,
 		},
 		{
-			name: "hợp lệ tối thiểu - cho phép trống Module, Detail, PIC",
+			name: "hợp lệ tối thiểu - cho phép trống Requester, Department, Module, Detail, PIC",
 			task: Task{
 				Date:    "2026-12-29",
 				Summary: "Họp đầu tuần",

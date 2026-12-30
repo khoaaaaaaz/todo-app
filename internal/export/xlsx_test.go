@@ -35,6 +35,8 @@ func TestWriteXLSX_ValidOOXMLVietnameseXMLSpecialAndControlChars(t *testing.T) {
 		{
 			ID:          "2026.12.30.002",
 			Date:        "2026-12-30",
+			Requester:   "Nguyễn Thị Hằng & Cộng sự",
+			Department:  "Phòng Kế Toán <Tài Chính>",
 			Module:      "Quản Lý & Báo Cáo <VIP>",
 			Summary:     "  Khoảng trắng đầu cuối & =SUM(A1:A9)  ",
 			Detail:      "Dòng 1\nDòng 2\tTab\x00Null\x07Bell\x0BVert\x0CForm\x1FUnit > OK",
@@ -45,6 +47,8 @@ func TestWriteXLSX_ValidOOXMLVietnameseXMLSpecialAndControlChars(t *testing.T) {
 		{
 			ID:          "2026.12.30.001",
 			Date:        "2026-12-30",
+			Requester:   "Trần Văn An",
+			Department:  "Phòng Nhân Sự",
 			Module:      "Auth",
 			Summary:     "Kiểm tra tiếng Việt có dấu: ăâđêôơư",
 			Detail:      "",
@@ -110,7 +114,7 @@ func TestWriteXLSX_ValidOOXMLVietnameseXMLSpecialAndControlChars(t *testing.T) {
 		t.Errorf("thiếu thuộc tính xml:space=\"preserve\" cho ô có khoảng trắng đầu/cuối: %s", sheetRaw)
 	}
 
-	// Giải mã sheet1.xml để kiểm tra chính xác tọa độ ô, 8 tiêu đề tiếng Anh và dữ liệu.
+	// Giải mã sheet1.xml để kiểm tra chính xác tọa độ ô, 10 tiêu đề cột theo đúng thứ tự và dữ liệu.
 	var ws parsedWorksheet
 	if err := xml.Unmarshal([]byte(sheetRaw), &ws); err != nil {
 		t.Fatalf("parse sheet1.xml lỗi = %v", err)
@@ -119,8 +123,11 @@ func TestWriteXLSX_ValidOOXMLVietnameseXMLSpecialAndControlChars(t *testing.T) {
 		t.Fatalf("số dòng trong sheet = %d; mong muốn 3 (1 header + 2 task)", len(ws.Rows))
 	}
 
-	wantHeaders := []string{"ID", "Date", "Module", "Summary", "Detail", "Status", "PIC", "Updated Date"}
-	wantRefs := []string{"A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"}
+	wantHeaders := []string{"ID", "Date", "Người yêu cầu", "Phòng ban", "Module", "Summary", "Detail", "Status", "PIC", "Updated Date"}
+	wantRefs := []string{"A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1", "I1", "J1"}
+	if len(ws.Rows[0].Cells) != len(wantHeaders) {
+		t.Fatalf("số cột header = %d; mong muốn %d", len(ws.Rows[0].Cells), len(wantHeaders))
+	}
 	for i, wantH := range wantHeaders {
 		c := ws.Rows[0].Cells[i]
 		if c.Ref != wantRefs[i] || c.Type != "inlineStr" || c.Text != wantH {
@@ -128,23 +135,32 @@ func TestWriteXLSX_ValidOOXMLVietnameseXMLSpecialAndControlChars(t *testing.T) {
 		}
 	}
 
-	// Dòng 2 (task đầu tiên): kiểm tra tiếng Việt, ký tự XML (&, <, >) và ký tự điều khiển đã bị lọc sạch.
+	// Dòng 2 (task đầu tiên): kiểm tra tiếng Việt, Requester/Department cạnh Date, ký tự XML (&, <, >) và ký tự điều khiển đã bị lọc sạch.
 	r2 := ws.Rows[1]
 	if r2.Cells[0].Ref != "A2" || r2.Cells[0].Text != "2026.12.30.002" {
 		t.Errorf("ô A2 = (%s, %q)", r2.Cells[0].Ref, r2.Cells[0].Text)
 	}
-	if r2.Cells[2].Text != "Quản Lý & Báo Cáo <VIP>" {
-		t.Errorf("ô C2 = %q", r2.Cells[2].Text)
+	if r2.Cells[2].Ref != "C2" || r2.Cells[2].Text != "Nguyễn Thị Hằng & Cộng sự" {
+		t.Errorf("ô C2 = (%s, %q)", r2.Cells[2].Ref, r2.Cells[2].Text)
 	}
-	if r2.Cells[3].Text != "  Khoảng trắng đầu cuối & =SUM(A1:A9)  " {
-		t.Errorf("ô D2 = %q", r2.Cells[3].Text)
+	if r2.Cells[3].Ref != "D2" || r2.Cells[3].Text != "Phòng Kế Toán <Tài Chính>" {
+		t.Errorf("ô D2 = (%s, %q)", r2.Cells[3].Ref, r2.Cells[3].Text)
+	}
+	if r2.Cells[4].Ref != "E2" || r2.Cells[4].Text != "Quản Lý & Báo Cáo <VIP>" {
+		t.Errorf("ô E2 = (%s, %q)", r2.Cells[4].Ref, r2.Cells[4].Text)
+	}
+	if r2.Cells[5].Ref != "F2" || r2.Cells[5].Text != "  Khoảng trắng đầu cuối & =SUM(A1:A9)  " {
+		t.Errorf("ô F2 = (%s, %q)", r2.Cells[5].Ref, r2.Cells[5].Text)
 	}
 	wantCleanDetail := "Dòng 1\nDòng 2\tTabNullBellVertFormUnit > OK"
-	if r2.Cells[4].Text != wantCleanDetail {
-		t.Errorf("ô E2 = %q; mong muốn %q", r2.Cells[4].Text, wantCleanDetail)
+	if r2.Cells[6].Ref != "G2" || r2.Cells[6].Text != wantCleanDetail {
+		t.Errorf("ô G2 = (%s, %q); mong muốn %q", r2.Cells[6].Ref, r2.Cells[6].Text, wantCleanDetail)
 	}
-	if r2.Cells[6].Text != "Nguyễn Văn Khoa" {
-		t.Errorf("ô G2 = %q", r2.Cells[6].Text)
+	if r2.Cells[8].Ref != "I2" || r2.Cells[8].Text != "Nguyễn Văn Khoa" {
+		t.Errorf("ô I2 = (%s, %q)", r2.Cells[8].Ref, r2.Cells[8].Text)
+	}
+	if r2.Cells[9].Ref != "J2" || r2.Cells[9].Text != "2026-12-30" {
+		t.Errorf("ô J2 = (%s, %q)", r2.Cells[9].Ref, r2.Cells[9].Text)
 	}
 }
 
@@ -197,8 +213,8 @@ func TestWriteXLSX_EmptyListHeaderOnly(t *testing.T) {
 		if err := xml.Unmarshal(raw, &ws); err != nil {
 			t.Fatalf("parse sheet1.xml lỗi = %v", err)
 		}
-		if len(ws.Rows) != 1 || len(ws.Rows[0].Cells) != 8 {
-			t.Errorf("sheet rỗng phải có đúng 1 dòng tiêu đề 8 cột, nhận %d dòng", len(ws.Rows))
+		if len(ws.Rows) != 1 || len(ws.Rows[0].Cells) != 10 {
+			t.Errorf("sheet rỗng phải có đúng 1 dòng tiêu đề 10 cột, nhận %d dòng (%d cột)", len(ws.Rows), len(ws.Rows[0].Cells))
 		}
 	}
 }
