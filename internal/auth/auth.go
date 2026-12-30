@@ -19,6 +19,11 @@ import (
 const (
 	SessionCookieName = "todo_session"
 	DefaultSessionTTL = 7 * 24 * time.Hour
+
+	// Giá trị băm giả hợp lệ (32 byte hash, 16 byte salt) dùng khi username không tồn tại
+	// để thời gian phản hồi ngang bằng với sai mật khẩu, chống dò tài khoản theo thời gian.
+	dummyPasswordHashHex = "0000000000000000000000000000000000000000000000000000000000000000"
+	dummyPasswordSaltHex = "00000000000000000000000000000000"
 )
 
 var (
@@ -116,6 +121,8 @@ func (s *Service) Login(ctx context.Context, clientIP, rawUsername, password str
 		WHERE username = ?`, username,
 	).Scan(&storedUsername, &passwordHash, &salt, &roleStr, &disabledInt)
 	if errors.Is(err, sql.ErrNoRows) {
+		// Chạy băm giả cùng số vòng PBKDF2 để không lộ việc username có tồn tại hay không qua độ trễ.
+		_ = verifyPasswordWithIterations(password, dummyPasswordHashHex, dummyPasswordSaltHex, s.iterations)
 		s.limiter.RecordLoginFailure(username)
 		return "", model.User{}, ErrInvalidCredentials
 	}

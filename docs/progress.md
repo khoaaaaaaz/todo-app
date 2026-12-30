@@ -12,8 +12,8 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 4** | Tầng Service (`internal/service`) | **Hoàn thành** | Đã merge `feat/service` → `main`, CI xanh (`coverage: 97.4%`) |
 | **Phần 5** | Đăng nhập, Phiên & Quản lý người dùng (`internal/auth`) | **Hoàn thành** | Đã merge PR `#3` (`feat/auth` → `main`), CI xanh |
 | **Phần 6** | Giao diện Web (`internal/web`) | **Hoàn thành** | Đã merge PR `#4` (`feat/web` → `main`), CI xanh |
-| **Phần 7** | Export Excel `.xlsx` (`internal/export`) | **Hoàn thành (chờ push CI)** | Xong `WriteXLSX` thuần Go (`archive/zip`), lọc XML 1.0, gắn `GET /tasks/export` + tests |
-| **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | Chưa làm | Timeouts, security headers, `/healthz` (`SELECT 1`), `-backup` |
+| **Phần 7** | Export Excel `.xlsx` (`internal/export`) | **Hoàn thành** | Đã merge PR `#5` (`feat/export` → `main`), CI xanh |
+| **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | **Hoàn thành (chờ test local & tag `v1.0.0-rc1`)** | Xong `cmd/server/main.go`, `main_test.go`, `/healthz` (`SELECT 1`), security headers, `-backup`, `-create-admin`, `README.md` |
 | **Phần 9** | Deploy lên Render Free + Turso Free | Chưa làm | Multi-stage `Dockerfile`, Turso Singapore, Render Singapore |
 
 ---
@@ -71,9 +71,16 @@ Cập nhật sau mỗi bước hoàn thành.
   * Tạo `internal/web/server_test.go` dùng `net/http/httptest` test toàn diện: tài nguyên tĩnh, chặn chưa đăng nhập, đăng nhập/đăng xuất, PRG `303`, lọc tiếng Việt, lỗi `400`/`401`/`403`/`404`/`409`, đủ 3 vai trò (`viewer`/`member`/`admin`), quản lý user + chặn khóa admin cuối (`409`), CSRF cross-site (`403`), đổi mật khẩu hủy phiên cũ, và hook Export.
 * **GitHub Checkpoint:** Đã merge PR `#4` (`feat/web` → `main`), CI xanh.
 
-### Phần 7: Export Excel `.xlsx` (`internal/export`) — Hoàn thành (chờ push CI)
+### Phần 7: Export Excel `.xlsx` (`internal/export`) — Hoàn thành
 * **Bước 7.1 (Hoàn thành):**
   * Tạo `internal/export/xlsx.go`: `WriteXLSX(w io.Writer, tasks []model.Task)` xuất đủ 5 file chuẩn OOXML bằng `archive/zip`, 8 cột tiếng Anh (`A1`..`H1`), ô `inlineStr` có `xml:space="preserve"` khi có khoảng trắng đầu/cuối, `SanitizeXML10` lọc bỏ ký tự điều khiển XML 1.0 trước khi gọi `xml.EscapeText`, kiểm tra lỗi `zip.Writer.Close()`, và `NewHTTPHandler` gắn tên tệp `tasks_YYYYMMDD_HHMMSS.xlsx` theo giờ Việt Nam.
   * Tạo `internal/export/xlsx_test.go`: đọc lại bằng `zip.NewReader` & `xml.Unmarshal` xác minh đủ 5 file, tiếng Việt có dấu, `&`/`<`/`>`, ký tự điều khiển và lỗi `io.Writer`.
   * Gắn mặc định `export.NewHTTPHandler(nil)` vào route `GET /tasks/export` trong `internal/web/server.go` và thêm test end-to-end `TestWeb_DefaultXLSXExportEndToEnd`.
-* **GitHub Checkpoint:** Commit + push nhánh `feat/export`, mở PR → `main`, xác nhận CI xanh và merge trước khi sang Phần 8.
+* **GitHub Checkpoint:** Đã merge PR `#5` (`feat/export` → `main`), CI xanh.
+
+### Phần 8: Sẵn sàng vận hành (`cmd/server/main.go`) — Hoàn thành (chờ test local & tag `v1.0.0-rc1`)
+* **Bước 8.1 (Hoàn thành):**
+  * Tạo `cmd/server/main.go`: cấu hình `http.Server` đủ 4 timeout (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`), giới hạn kích thước request `1 MiB` (`http.MaxBytesReader`), `recoverMiddleware` chống lộ stack trace, `securityHeadersMiddleware` (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, CSP chặt `default-src 'self'`), graceful shutdown bằng `signal.NotifyContext` + `server.Shutdown`, endpoint `GET /healthz` chạy `SELECT 1` với timeout (`200` / `503`), cờ `-create-admin` và `-backup <file>` (`VACUUM INTO`, không ghi đè).
+  * Tạo `cmd/server/main_test.go`: test `/healthz` (`200` & `503`), security headers, panic recovery, giới hạn kích thước body (`413`), timeouts, `-backup` + khôi phục dữ liệu thật, và `-create-admin`.
+  * Cập nhật `README.md` hướng dẫn chạy local, tạo admin, backup local & Turso.
+* **GitHub Checkpoint:** Chạy thử cục bộ tại `http://localhost:8080`, commit + push lên GitHub, xác nhận CI xanh và gắn tag `v1.0.0-rc1` trước khi sang Phần 9 (Deploy).

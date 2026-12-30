@@ -80,9 +80,21 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) parseForm(w http.ResponseWriter, r *http.Request, backURL string) bool {
 	if err := r.ParseForm(); err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Yêu cầu không hợp lệ", "Không thể đọc dữ liệu biểu mẫu đăng nhập.", "/login")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			s.renderError(w, r, http.StatusRequestEntityTooLarge, "Dữ liệu quá lớn (413)", "Nội dung gửi lên vượt quá giới hạn kích thước cho phép.", backURL)
+			return false
+		}
+		s.renderError(w, r, http.StatusBadRequest, "Yêu cầu không hợp lệ", "Không thể đọc dữ liệu biểu mẫu.", backURL)
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
+	if !s.parseForm(w, r, "/login") {
 		return
 	}
 
@@ -245,8 +257,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusForbidden, "Không có quyền thêm công việc", model.ErrForbidden.Error(), "/tasks")
 		return
 	}
-	if err := r.ParseForm(); err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Yêu cầu không hợp lệ", "Không thể đọc dữ liệu biểu mẫu.", "/tasks/new")
+	if !s.parseForm(w, r, "/tasks/new") {
 		return
 	}
 
@@ -303,8 +314,7 @@ func (s *Server) handleEditTaskPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
 	id := r.PathValue("id")
-	if err := r.ParseForm(); err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Yêu cầu không hợp lệ", "Không thể đọc dữ liệu biểu mẫu.", "/tasks/"+id+"/edit")
+	if !s.parseForm(w, r, "/tasks/"+id+"/edit") {
 		return
 	}
 
@@ -384,8 +394,7 @@ func (s *Server) handleChangePasswordPage(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleChangePasswordSubmit(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
-	if err := r.ParseForm(); err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Yêu cầu không hợp lệ", "Không thể đọc dữ liệu biểu mẫu.", "/account/password")
+	if !s.parseForm(w, r, "/account/password") {
 		return
 	}
 
@@ -444,8 +453,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
-	if err := r.ParseForm(); err != nil {
-		s.renderUsersPage(w, r, http.StatusBadRequest, "Không thể đọc dữ liệu biểu mẫu.")
+	if !s.parseForm(w, r, "/admin/users") {
 		return
 	}
 
@@ -463,8 +471,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
 	target := r.PathValue("username")
-	if err := r.ParseForm(); err != nil {
-		s.renderUsersPage(w, r, http.StatusBadRequest, "Không thể đọc dữ liệu biểu mẫu.")
+	if !s.parseForm(w, r, "/admin/users") {
 		return
 	}
 
@@ -479,8 +486,7 @@ func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateUserStatus(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
 	target := r.PathValue("username")
-	if err := r.ParseForm(); err != nil {
-		s.renderUsersPage(w, r, http.StatusBadRequest, "Không thể đọc dữ liệu biểu mẫu.")
+	if !s.parseForm(w, r, "/admin/users") {
 		return
 	}
 
@@ -499,8 +505,7 @@ func (s *Server) handleUpdateUserStatus(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
 	target := r.PathValue("username")
-	if err := r.ParseForm(); err != nil {
-		s.renderUsersPage(w, r, http.StatusBadRequest, "Không thể đọc dữ liệu biểu mẫu.")
+	if !s.parseForm(w, r, "/admin/users") {
 		return
 	}
 

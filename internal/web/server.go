@@ -96,7 +96,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLoginSubmit)
-	mux.Handle("POST /logout", withAuth(s.handleLogout))
+	// POST /logout không bọc requireAuth để vẫn xóa được cookie trình duyệt ngay cả khi phiên đã hết hạn.
+	mux.HandleFunc("POST /logout", s.handleLogout)
 
 	// Quản lý công việc (Task CRUD + Export)
 	mux.Handle("GET /tasks", withAuth(s.handleListTasks))
