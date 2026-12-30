@@ -24,7 +24,7 @@ Cập nhật sau mỗi bước hoàn thành.
 | :--- | :--- | :---: | :--- |
 | **Phần 10** | Thêm trường `Người yêu cầu` & `Phòng ban` (cạnh cột `Date`) | **Hoàn thành** | Nhánh `v2`: Xong Bước 10.1 (Model, Migration `002`, Storage, Service) & Bước 10.2 (Web 10 cột + lọc + Export `.xlsx` 10 cột) |
 | **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Hoàn thành** | Nhánh `v2`: Xong **11.1** (Model/Validator + lưu nguyên tử 1-tx + Turso 5 MiB PASS 5.83s), **11.2** (Service RBAC + `26 MiB` multipart + timeout + `GET /attachments/{id}`), & **11.3** (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
-| **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Chưa làm** | Nhánh `v2`: Bước 12.1 (`DashboardStats` + Service RBAC) → Bước 12.2 (`/admin/dashboard` KPI + ma trận) |
+| **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Hoàn thành** | Nhánh `v2`: Xong **12.1** (`DashboardStats` + Service RBAC) & **12.2** (`/admin/dashboard` KPI, thanh tiến độ thuần CSS, ma trận `Module × Status` + `httptest`) |
 | **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Chưa làm** | Hoàn thiện thẩm mỹ kiểu Todoist/ClickUp, dump/restore Turso + test migration `002` trước, merge `v2` → `main`, deploy thủ công & tag `v2.0.0` |
 
 ---
@@ -141,4 +141,14 @@ Cập nhật sau mỗi bước hoàn thành.
   * Cập nhật `internal/web/templates/task_form.html`, `task_detail.html`, `tasks_list.html`, `layout.html`, `templates.go`: bổ sung form `enctype="multipart/form-data"` kèm khu vực kéo-thả & danh sách **thẻ tệp đính kèm kiểu Microsoft Teams** (biểu tượng màu theo `PDF`/`DOC`/`XLS`/`IMG`, ảnh thu nhỏ PNG/JPEG, nút `×` đánh dấu xóa có thể hoàn tác cho tệp đã lưu, xem trực tiếp PDF/ảnh & tải xuống ở trang Chi tiết, hộp thoại Lightbox phóng to ảnh, huy hiệu số tệp đính kèm trên bảng Danh sách; hoàn toàn không dùng inline style/script để tuân thủ CSP).
   * Cập nhật `internal/web/static/app.js` & `style.css`: cộng dồn tệp qua nhiều lần chọn bằng `DataTransfer`, xem trước ảnh vừa chọn qua `URL.createObjectURL` (tự giải phóng bộ nhớ `revokeObjectURL`), pre-validate định dạng/dung lượng/số lượng, hoàn tác đánh dấu xóa, và Lightbox hỗ trợ phím `Esc`/bấm nền đóng.
   * Bổ sung test giao diện & kiểm tra không vi phạm CSP trong `middleware_test.go` và `server_test.go`.
-* **GitHub Checkpoint:** Commit + push trọn gói Phần 11 lên nhánh `v2` và xác nhận GitHub Actions CI xanh trước khi sang Phần 12 (Dashboard `admin`).
+* **GitHub Checkpoint:** Đã commit + push trọn gói Phần 11 lên nhánh `v2` (`9ce6aa5`) và CI xanh.
+
+### Phần 12: Dashboard thống kê cho `admin` (`/admin/dashboard`) — Hoàn thành
+* **Bước 12.1 (Hoàn thành):**
+  * Tạo `internal/model/dashboard.go` & `dashboard_test.go`: định nghĩa `DashboardStats`, `StatusSummary`, `ModuleStatusRow`, `UncategorizedModule` (`"Chưa phân loại"`), và hàm thuần túy `BuildDashboardStats(tasks)` tổng hợp KPI, phân bổ 6 trạng thái, gom nhóm Module tiếng Việt không phân biệt hoa thường (xếp giảm dần theo tổng, nhóm trống xếp cuối), tổng số Module & Phòng ban và tỷ lệ hoàn thành (`%`).
+  * Cập nhật `internal/service/task_service.go` & `task_service_test.go`: thêm `TaskService.Dashboard(ctx, actor)` bắt buộc kiểm tra `model.CanManageUsers(actor)` (chỉ `admin`, chặn `viewer`/`member`/user bị khóa bằng `model.ErrForbidden` + ghi log cảnh báo).
+* **Bước 12.2 (Hoàn thành):**
+  * Đăng ký route `GET /admin/dashboard` bọc `withAdmin` trong `internal/web/server.go`, thêm `handleDashboard` trong `handlers.go`, thêm helper `queryEscape`/`formatPct` trong `templates.go` và liên kết **Dashboard** chỉ hiển thị cho `admin` trên `layout.html`.
+  * Tạo `internal/web/templates/dashboard.html` & kiểu dáng trong `style.css`: hàng 5 thẻ KPI tóm tắt, khối phân bổ theo `Status` dùng `<progress>` thuần CSS (0 inline style, tuân thủ CSP chặt), và bảng ma trận **`Module × Status`** (bấm Module hoặc từng ô số liệu lọc thẳng sang `/tasks?...`).
+  * Bổ sung kiểm thử `dashboard.html` trong `middleware_test.go` và `TestWeb_AdminDashboardAccessAndStats` trong `server_test.go` (`303` chưa đăng nhập, `403` cho `viewer`/`member`, `200` + số liệu & link lọc cho `admin`).
+* **GitHub Checkpoint:** Commit + push trọn gói Phần 12 lên nhánh `v2` và xác nhận GitHub Actions CI xanh trước khi sang Phần 13 (Hoàn thiện UI Business Task App, dump/restore Turso + test migration `002`, merge `v2` → `main` & deploy `v2.0.0`).

@@ -291,6 +291,24 @@ func (s *TaskService) CountAttachmentsByTask(ctx context.Context, actor model.Us
 	return s.attStore.CountAttachmentsByTask(ctx, taskIDs)
 }
 
+// Dashboard tổng hợp số liệu thống kê theo Module và Status — chỉ dành riêng cho vai trò admin.
+func (s *TaskService) Dashboard(ctx context.Context, actor model.User) (model.DashboardStats, error) {
+	if !model.CanManageUsers(actor) {
+		s.logger.Warn("từ chối xem dashboard",
+			"action", "dashboard.view",
+			"actor", actor.Username,
+			"role", string(actor.Role),
+		)
+		return model.DashboardStats{}, model.ErrForbidden
+	}
+
+	tasks, err := s.store.List(ctx, model.Filter{})
+	if err != nil {
+		return model.DashboardStats{}, err
+	}
+	return model.BuildDashboardStats(tasks), nil
+}
+
 // Delete kiểm tra quyền dựa trên bản ghi hiện có trong Storage, xóa công việc và ghi audit log.
 func (s *TaskService) Delete(ctx context.Context, actor model.User, id string) error {
 	id = strings.TrimSpace(id)

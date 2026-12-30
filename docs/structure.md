@@ -50,6 +50,8 @@ todo-app/
     ├── model/
     │   ├── attachment.go       # Struct Attachment (json:"-" cho Data), MaxAttachmentSize (5 MiB), MaxAttachmentsPerTask (5), SanitizeFilename, ValidateAttachment (magic bytes)
     │   ├── attachment_test.go  # Unit test đủ định dạng hợp lệ, chống giả mạo đuôi, giới hạn 5 MiB, sanitize tên tệp
+    │   ├── dashboard.go        # Struct DashboardStats, StatusSummary, ModuleStatusRow và hàm thuần túy BuildDashboardStats
+    │   ├── dashboard_test.go   # Unit test thống kê 0 việc, tiếng Việt, gom nhóm "Chưa phân loại" và tỷ lệ %
     │   ├── errors.go           # 8 sentinel errors tiếng Việt (thêm ErrFileTooLarge, ErrUnsupportedFileType, ErrTooManyAttachments)
     │   ├── filter.go           # Bộ lọc Task (Date, Requester, Department, Status, Module tiếng Việt không phân biệt hoa thường)
     │   ├── filter_test.go      # Unit test Filter.Validate và Filter.Match
@@ -82,8 +84,8 @@ todo-app/
         ├── templates.go            # Nhúng embed.FS (templates/*.html, static/*), buffered render, FuncMap
         ├── static/
         │   ├── app.js              # Client SSE + uploader đính kèm kiểu Teams (DataTransfer, kéo-thả, đánh dấu xóa hoàn tác) + Lightbox phóng to ảnh (CSP 'self')
-        │   └── style.css           # CSS responsive thuần + thẻ đính kèm Teams + Lightbox (không phụ thuộc CDN ngoài)
-        └── templates/              # 9 template HTML (layout, login, tasks_list, detail, form, delete, password, users, error)
+        │   └── style.css           # CSS responsive thuần + thẻ đính kèm Teams + Lightbox + Dashboard KPI/biểu đồ thanh (không phụ thuộc CDN ngoài)
+        └── templates/              # 10 template HTML (layout, login, tasks_list, detail, form, delete, password, users, dashboard, error)
 ```
 
 ## Chi tiết trách nhiệm các package đã xây dựng
@@ -133,7 +135,6 @@ todo-app/
 * Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt `default-src 'self'; img-src 'self' blob:`, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB` mặc định, `26 MiB` riêng cho multipart `/tasks` & `/tasks/{id}/edit`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
 * Hỗ trợ chế độ CLI `-create-admin` (đọc env vars không in/log mật khẩu) và `-backup <file>` (`VACUUM INTO` cho SQLite cục bộ).
 
-## Thành phần dự kiến bổ sung tiếp ở Giai đoạn 2 (`v2.0.0` — Phần 12 → 13, trên nhánh `v2`)
-* `internal/model/dashboard.go` & `internal/service/task_service.go`: `DashboardStats`, `StatusSummary`, `ModuleStatusRow` và `Dashboard(ctx, actor)` riêng cho `admin`.
-* `internal/web/templates/dashboard.html`: Trang Dashboard thống kê KPI & ma trận `Module × Status` dành riêng cho `admin`.
-* Tinh chỉnh giao diện Business Task App (Todoist/ClickUp), dump/restore Turso kiểm thử migration `002` trước, merge `v2` → `main` và deploy `v2.0.0`.
+## Thành phần dự kiến hoàn thiện ở Phần 13 (`v2.0.0`, trên nhánh `v2` → `main`)
+* Tinh chỉnh giao diện Business Task App (Todoist/ClickUp) và tối ưu hiển thị bảng 10 cột + Dashboard trên desktop & điện thoại.
+* Chạy đầy đủ kiểm thử cục bộ, `TestTursoIntegration`, `docker build`, sao lưu & khôi phục thử DB Turso chạy migration `002` trước, sau đó merge `v2` → `main`, deploy thủ công và gắn tag **`v2.0.0`**.

@@ -715,6 +715,23 @@ func (s *Server) handleChangePasswordSubmit(w http.ResponseWriter, r *http.Reque
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
+// --- Dashboard thống kê (chỉ dành cho Admin) ---
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	actor, _ := currentUser(r.Context())
+	stats, err := s.tasks.Dashboard(r.Context(), actor)
+	if err != nil {
+		s.renderServiceError(w, r, err, "/tasks")
+		return
+	}
+
+	s.renderer.render(w, http.StatusOK, "dashboard.html", dashboardPageData{
+		pageBase: s.basePage(w, r, "Dashboard thống kê", false),
+		Stats:    stats,
+		Statuses: model.AllStatus(),
+	})
+}
+
 // --- Quản lý người dùng (Admin) ---
 
 func (s *Server) renderUsersPage(w http.ResponseWriter, r *http.Request, status int, errMsg string) {

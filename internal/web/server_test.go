@@ -960,3 +960,87 @@ func TestWeb_AttachmentsUploadPreviewDownloadAndRBAC(t *testing.T) {
 		t.Errorf("tệp PNG không được bị xóa khi gặp 409 Conflict, status = %d", recStillThere.Code)
 	}
 }
+
+func TestWeb_AdminDashboardAccessAndStats(t *testing.T) {
+	ctx := context.Background()
+	env := setupTestWebEnv(t, nil)
+
+	if _, err := env.authSvc.CreateUser(ctx, env.admin, "khoa", "KhoaPass123", model.RoleMember); err != nil {
+		t.Fatalf("CreateUser(khoa) lỗi = %v", err)
+	}
+	if _, err := env.authSvc.CreateUser(ctx, env.admin, "xem", "XemPass123", model.RoleViewer); err != nil {
+		t.Fatalf("CreateUser(xem) lỗi = %v", err)
+	}
+
+	adminCookie := loginViaHTTP(t, env.server, "boss", "BossPass123")
+	memberCookie := loginViaHTTP(t, env.server, "khoa", "KhoaPass123")
+	viewerCookie := loginViaHTTP(t, env.server, "xem", "XemPass123")
+
+	// 1. Chưa đăng nhập -> chuyển hướng 303 về /login
+	recUnauth := doGet(env.server, "/admin/dashboard", nil)
+	if recUnauth.Code != http.StatusSeeOther || recUnauth.Header().Get("Location") != "/login" {
+		t.Errorf("GET /admin/dashboard chưa đăng nhập = (%d, %q); mong muốn (303, /login)", recUnauth.Code, recUnauth.Header().Get("Location"))
+	}
+
+	// 2. Member và Viewer bị chặn 403 và KHÔNG thấy mục Dashboard trên thanh điều hướng
+	for _, tc := range []struct {
+		name   string
+		cookie *http.Cookie
+	}{
+		{"member", memberCookie},
+		{"viewer", viewerCookie},
+	} {
+		recDash := doGet(env.server, "/admin/dashboard", tc.cookie)
+		if recDash.Code != http.StatusForbidden {
+			t.Errorf("%s GET /admin/dashboard status = %d; mong muốn 403", tc.name, recDash.Code)
+		}
+		recNav := doGet(env.server, "/tasks", tc.cookie)
+		if strings.Contains(recNav.Body.String(), `href="/admin/dashboard"`) {
+			t.Errorf("%s không được thấy link Dashboard trên thanh điều hướng", tc.name)
+		}
+	}
+
+	// 3. Seed dữ liệu nhiều Module/Status (kể cả module trống tiếng Việt)
+	for _, item := range []model.Task{
+		{Date: "2026-12-30", Department: "Phòng Tài Chính", Module: "Kế Toán", Summary: "Việc 1", Status: model.StatusDone},
+		{Date: "2026-12-30", Department: "Phòng Tài Chính", Module: "kế toán", Summary: "Việc 2", Status: model.StatusInProgress},
+		{Date: "2026-12-30", Department: "Phòng Vận Hành", Module: "Quản Lý Kho", Summary: "Việc 3", Status: model.StatusWaiting},
+		{Date: "2026-12-30", Department: "Phòng Nhân Sự", Module: "", Summary: "Việc 4", Status: model.StatusNew},
+	} {
+		if _, err := env.taskSvc.Add(ctx, env.admin, item); err != nil {
+			t.Fatalf("seed Add() lỗi = %v", err)
+		}
+	}
+
+	// 4. Admin thấy mục Dashboard trên thanh điều hướng và mở /admin/dashboard trả 200 với đầy đủ số liệu & liên kết lọc
+	recAdminNav := doGet(env.server, "/tasks", adminCookie)
+	if !strings.Contains(recAdminNav.Body.String(), `href="/admin/dashboard"`) {
+		t.Errorf("admin phải thấy link Dashboard trên thanh điều hướng")
+	}
+
+	recAdminDash := doGet(env.server, "/admin/dashboard", adminCookie)
+	if recAdminDash.Code != http.StatusOK {
+		t.Fatalf("admin GET /admin/dashboard status = %d; mong muốn 200", recAdminDash.Code)
+	}
+	body := recAdminDash.Body.String()
+	for _, want := range []string{
+		"Dashboard thống kê",
+		"2 module · 3 phòng ban",
+		"Tỷ lệ hoàn thành: 25%",
+		"Kế Toán",
+		"Quản Lý Kho",
+		model.UncategorizedModule,
+		`/tasks?module=K%E1%BA%BF%20To%C3%A1n`,
+		`/tasks?status=In%20Progress`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET /admin/dashboard thiếu nội dung %q", want)
+		}
+	}
+
+	// Xác nhận bấm thẳng link lọc từ Dashboard sang /tasks trả về đúng công việc khớp
+	recDrill := doGet(env.server, "/tasks?module=K%E1%BA%BF%20To%C3%A1n&status=In%20Progress", adminCookie)
+	if recDrill.Code != http.StatusOK || !strings.Contains(recDrill.Body.String(), "Việc 2") || strings.Contains(recDrill.Body.String(), "Việc 1") {
+		t.Errorf("bấm link lọc từ Dashboard không lọc đúng công việc khớp: status=%d", recDrill.Code)
+	}
+}

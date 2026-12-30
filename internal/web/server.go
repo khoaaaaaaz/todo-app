@@ -130,7 +130,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /account/password", withAuth(s.handleChangePasswordPage))
 	mux.Handle("POST /account/password", withAuth(s.handleChangePasswordSubmit))
 
-	// Quản lý người dùng (chỉ dành cho admin)
+	// Quản lý người dùng & Dashboard thống kê (chỉ dành cho admin)
+	mux.Handle("GET /admin/dashboard", withAdmin(s.handleDashboard))
 	mux.Handle("GET /admin/users", withAdmin(s.handleListUsers))
 	mux.Handle("POST /admin/users", withAdmin(s.handleCreateUser))
 	mux.Handle("POST /admin/users/{username}/role", withAdmin(s.handleUpdateUserRole))

@@ -121,6 +121,15 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 			Users:    []model.User{admin, {Username: "lan", Role: model.RoleMember, Disabled: true}},
 			Roles:    model.AllRoles(),
 		}},
+		{page: "dashboard.html", data: dashboardPageData{
+			pageBase: pageBase{Title: "Dashboard thống kê", User: admin, HasUser: true},
+			Stats: model.BuildDashboardStats([]model.Task{
+				sampleTask,
+				{ID: "2026.12.30.002", Date: "2026-12-30", Module: "Kế Toán", Department: "Phòng Tài Chính", Summary: "Xong", Status: model.StatusDone},
+				{ID: "2026.12.30.003", Date: "2026-12-30", Module: "", Summary: "Không module", Status: model.StatusNew},
+			}),
+			Statuses: model.AllStatus(),
+		}},
 		{page: "error.html", data: errorPageData{
 			pageBase:   pageBase{Title: "Lỗi", User: admin, HasUser: true, Compact: true},
 			StatusCode: http.StatusConflict,
@@ -181,6 +190,13 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 				for _, needle := range []string{"Nguyễn Văn An", "Phòng Kế Toán", `data-lightbox-src="/attachments/att-img"`, `href="/attachments/att-pdf" target="_blank"`, `href="/attachments/att-xls?download=1"`, `id="att-lightbox"`} {
 					if !strings.Contains(body, needle) {
 						t.Errorf("task_detail.html thiếu thông tin %q", needle)
+					}
+				}
+			}
+			if tc.page == "dashboard.html" {
+				for _, needle := range []string{"Dashboard thống kê", "Phân bổ theo trạng thái", "Ma trận yêu cầu theo Module × Status", "Chưa phân loại", `/tasks?module=K%E1%BA%BF%20To%C3%A1n`, `<progress class="dash-progress`} {
+					if !strings.Contains(body, needle) {
+						t.Errorf("dashboard.html thiếu thông tin bắt buộc %q", needle)
 					}
 				}
 			}

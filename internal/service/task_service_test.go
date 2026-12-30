@@ -673,3 +673,53 @@ func TestTaskService_AttachmentsRBACAndAudit(t *testing.T) {
 		t.Errorf("AddWithAttachments(tệp giả mạo) lỗi = %v; mong muốn %v", err, model.ErrUnsupportedFileType)
 	}
 }
+
+func TestTaskService_DashboardAdminOnlyAndStats(t *testing.T) {
+	ctx := context.Background()
+	svc := NewTaskService(newMockStorage(), func() time.Time {
+		return time.Date(2026, 12, 30, 10, 0, 0, 0, vnLocation)
+	}, nil)
+
+	viewer := model.User{Username: "xem", Role: model.RoleViewer}
+	member := model.User{Username: "khoa", Role: model.RoleMember}
+	admin := model.User{Username: "boss", Role: model.RoleAdmin}
+	disabledAdmin := model.User{Username: "boss", Role: model.RoleAdmin, Disabled: true}
+
+	// Chặn viewer, member và admin bị khóa -> ErrForbidden
+	for _, actor := range []model.User{viewer, member, disabledAdmin} {
+		if _, err := svc.Dashboard(ctx, actor); !errors.Is(err, model.ErrForbidden) {
+			t.Errorf("Dashboard(%s/%s/disabled=%v) lỗi = %v; mong muốn %v", actor.Username, actor.Role, actor.Disabled, err, model.ErrForbidden)
+		}
+	}
+
+	// Admin xem khi 0 việc
+	emptyStats, err := svc.Dashboard(ctx, admin)
+	if err != nil {
+		t.Fatalf("Dashboard(admin, 0 việc) lỗi = %v", err)
+	}
+	if emptyStats.TotalTasks != 0 || len(emptyStats.ByStatus) != 6 {
+		t.Errorf("emptyStats không khớp: %+v", emptyStats)
+	}
+
+	// Seed vài việc nhiều module/trạng thái + module trống tiếng Việt
+	for _, item := range []model.Task{
+		{Module: "Kế Toán", Department: "Tài Chính", Summary: "Việc 1", Status: model.StatusDone},
+		{Module: "kế toán", Department: "tài chính", Summary: "Việc 2", Status: model.StatusInProgress},
+		{Module: "", Department: "Nhân Sự", Summary: "Việc 3", Status: model.StatusNew},
+	} {
+		if _, err := svc.Add(ctx, admin, item); err != nil {
+			t.Fatalf("seed Add() lỗi = %v", err)
+		}
+	}
+
+	stats, err := svc.Dashboard(ctx, admin)
+	if err != nil {
+		t.Fatalf("Dashboard(admin) lỗi = %v", err)
+	}
+	if stats.TotalTasks != 3 || stats.TotalModules != 1 || stats.TotalDepartments != 2 || stats.DoneCount != 1 {
+		t.Errorf("Dashboard stats không khớp: %+v", stats)
+	}
+	if len(stats.ByModule) != 2 || stats.ByModule[0].Module != "Kế Toán" || stats.ByModule[1].Module != model.UncategorizedModule {
+		t.Errorf("ByModule không khớp: %+v", stats.ByModule)
+	}
+}

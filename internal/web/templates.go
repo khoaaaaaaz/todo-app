@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"todo-app/internal/model"
@@ -26,6 +27,7 @@ var templatePages = []string{
 	"task_delete.html",
 	"change_password.html",
 	"users.html",
+	"dashboard.html",
 	"error.html",
 }
 
@@ -72,6 +74,12 @@ type usersPageData struct {
 	Roles []model.Role
 }
 
+type dashboardPageData struct {
+	pageBase
+	Stats    model.DashboardStats
+	Statuses []model.Status
+}
+
 type errorPageData struct {
 	pageBase
 	StatusCode int
@@ -91,6 +99,8 @@ func newTemplateRenderer(logger *slog.Logger) (*templateRenderer, error) {
 		"initial":        initial,
 		"statusClass":    statusClass,
 		"attIconClass":   attIconClass,
+		"taskFilterURL":  taskFilterURL,
+		"formatPct":      formatPct,
 		"canAdd":         model.CanAdd,
 		"canModify":      model.CanModify,
 		"canManageUsers": model.CanManageUsers,
@@ -151,6 +161,30 @@ func initial(s string) string {
 		return string(r)
 	}
 	return "?"
+}
+
+func taskFilterURL(module string, status any) string {
+	v := url.Values{}
+	if m := strings.TrimSpace(module); m != "" {
+		v.Set("module", m)
+	}
+	if s := strings.TrimSpace(fmt.Sprint(status)); s != "" {
+		v.Set("status", s)
+	}
+	if encoded := v.Encode(); encoded != "" {
+		return "/tasks?" + strings.ReplaceAll(encoded, "+", "%20")
+	}
+	return "/tasks"
+}
+
+func formatPct(v float64) string {
+	if v <= 0 {
+		return "0%"
+	}
+	if v == float64(int(v)) {
+		return fmt.Sprintf("%.0f%%", v)
+	}
+	return fmt.Sprintf("%.1f%%", v)
 }
 
 func attIconClass(badge string) string {
