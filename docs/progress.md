@@ -2,7 +2,7 @@
 
 Cập nhật sau mỗi bước hoàn thành.
 
-## Tổng quan 9 phần
+## Tổng quan Giai đoạn 1 (`v1.0.0` — Phần 1 → 9)
 
 | Phần | Nội dung | Trạng thái | Ghi chú / Checkpoint |
 | :--- | :--- | :---: | :--- |
@@ -14,7 +14,18 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 6** | Giao diện Web (`internal/web`) | **Hoàn thành** | Đã merge PR `#4` (`feat/web` → `main`), CI xanh |
 | **Phần 7** | Export Excel `.xlsx` (`internal/export`) | **Hoàn thành** | Đã merge PR `#5` (`feat/export` → `main`), CI xanh |
 | **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | **Hoàn thành** | Đã push `main`, CI xanh, gắn tag `v1.0.0-rc1` |
-| **Phần 9** | Deploy lên Render Free + Turso Free | **Hoàn thành** | Live tại `https://todo-maker.onrender.com` + Turso Singapore; đã xác minh `PROD-01..06` (gồm chặn `429` khi giả mạo `X-Forwarded-For`); sẵn sàng gắn tag `v1.0.0` |
+| **Phần 9** | Deploy lên Render Free + Turso Free | **Hoàn thành** | Live tại `https://todo-maker.onrender.com` + Turso Singapore; bổ sung flash cookie 1 lần, SSE live update, tối ưu mobile |
+
+## Tổng quan Giai đoạn 2 (`v2.0.0` — Phần 10 → 13, phát triển trên nhánh `v2`)
+
+> **Quy tắc nhánh & deploy:** Tắt auto-deploy trên Render trước khi bắt đầu; dọn các nhánh cũ đã merge vào `main`, làm toàn bộ Phần 10 → 13 trên **1 nhánh `v2` duy nhất** (mỗi bước commit + push `v2` kiểm tra CI xanh); chỉ merge `v2` → `main` và deploy thủ công ở Phần 13 sau khi test migration `002` trên bản sao lưu Turso.
+
+| Phần | Nội dung | Trạng thái | Ghi chú / Checkpoint |
+| :--- | :--- | :---: | :--- |
+| **Phần 10** | Thêm trường `Người yêu cầu` & `Phòng ban` (cạnh cột `Date`) | **Chưa làm** | Nhánh `v2`: Bước 10.1 (Model, Migration `002`, Storage, Service) → Bước 10.2 (Web, Export `.xlsx` 10 cột) |
+| **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Chưa làm** | Nhánh `v2`: Bước 11.1 (Model/Validator + lưu nguyên tử 1-tx + test 5 MiB trên Turso thật) → Bước 11.2 (Service + 26 MiB multipart + timeout + Preview/Download) → Bước 11.3 (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
+| **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Chưa làm** | Nhánh `v2`: Bước 12.1 (`DashboardStats` + Service RBAC) → Bước 12.2 (`/admin/dashboard` KPI + ma trận) |
+| **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Chưa làm** | Hoàn thiện thẩm mỹ kiểu Todoist/ClickUp, dump/restore Turso + test migration `002` trước, merge `v2` → `main`, deploy thủ công & tag `v2.0.0` |
 
 ---
 
@@ -98,3 +109,9 @@ Cập nhật sau mỗi bước hoàn thành.
   * Tạo DB Turso production (`todo-prod`, Singapore) và triển khai Web Service trên Render Free (Singapore) tại `https://todo-maker.onrender.com`, tạo `admin` qua `-create-admin`.
   * Kiểm tra thực tế **PROD-05** (giả mạo `X-Forwarded-For` trên Render) phát hiện Render xoay vòng IP load balancer nội bộ ở cuối `X-Forwarded-For` → nâng cấp `auth.ClientIP` ưu tiên `CF-Connecting-IP` / `True-Client-IP` khi `APP_TRUST_PROXY=true` và kiểm chứng trực tiếp trên Render trả `HTTP 429` trong ~600ms (chặn trước PBKDF2!).
 * **GitHub Checkpoint:** Push cập nhật `docs/` lên `main`, xác nhận CI xanh và gắn tag phát hành chính thức **`v1.0.0`**.
+
+---
+
+## Nhật ký Giai đoạn 2 (`v2.0.0`) — Chờ xác nhận kế hoạch để bắt đầu
+* Đã cập nhật kế hoạch Phần 10–13 trong `final_go_plan.md`, `README.md`, `docs/progress.md`, `docs/structure.md`.
+* Sẵn sàng bắt đầu từ **Bước 10.1** (bổ sung `Requester` & `Department` ở tầng Model, Migration `002`, Storage và Service) ngay khi người dùng xác nhận.

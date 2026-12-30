@@ -23,7 +23,7 @@ todo-app/
 ├── .gitignore                  # Chặn commit *.db, .env, file binary build
 ├── Dockerfile                  # Multi-stage build (golang:1.27-alpine CGO_ENABLED=0 -> alpine:3.21 + ca-certificates + non-root)
 ├── README.md                   # Tổng quan, chạy local, backup local/Turso, và hướng dẫn deploy Render + Turso
-├── final_go_plan.md            # Kế hoạch tổng thể 9 phần
+├── final_go_plan.md            # Kế hoạch tổng thể (Phần 1–9 v1.0.0 + Phần 10–13 v2.0.0)
 ├── go.mod                      # Module todo-app (Go 1.27.5, ghim modernc.org/sqlite & libsql-client-go)
 ├── go.sum                      # Checksum khóa phiên bản các thư viện phụ thuộc
 ├── cmd/
@@ -127,3 +127,11 @@ todo-app/
 * Điểm khởi chạy duy nhất lắp ghép toàn bộ `config → storage → service + auth + export → web`.
 * Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
 * Hỗ trợ chế độ CLI `-create-admin` (đọc env vars không in/log mật khẩu) và `-backup <file>` (`VACUUM INTO` cho SQLite cục bộ).
+
+## Thành phần dự kiến bổ sung ở Giai đoạn 2 (`v2.0.0` — Phần 10 → 13, trên nhánh `v2`)
+* `internal/model/attachment.go` & `dashboard.go`: Kiểu dữ liệu `Attachment`, bộ kiểm tra tệp (≤5 MiB/tệp, ≤5 tệp/việc + magic bytes PDF/DOC/DOCX/XLS/XLSX/PNG/JPEG), và `DashboardStats`.
+* `internal/storage/migrations/002_requester_department_attachments.sql`: Thêm cột `requester`, `department` vào `tasks` và tạo bảng `task_attachments` (`ON DELETE CASCADE`).
+* `internal/storage/attachment_storage.go`: Lưu/đọc tệp đính kèm trong SQLite / Turso (thêm/sửa việc + thêm/xóa đính kèm nguyên tử trong 1 transaction, tăng `version` & `updated_date`; `ListAttachments` không đọc cột `data`).
+* `internal/web/templates/dashboard.html`: Trang Dashboard thống kê KPI & ma trận `Module × Status` dành riêng cho `admin`.
+* `internal/web/static/app.js` & `style.css`: Nâng cấp thẻ đính kèm kiểu Microsoft Teams (kéo-thả, cộng dồn tệp qua `DataTransfer`, đánh dấu xóa có hoàn tác, ảnh thu nhỏ, hộp thoại xem ảnh Lightbox) và giao diện Business Task App.
+* `cmd/server/main.go`: Giới hạn `26 MiB` riêng cho route multipart `/tasks` & `/tasks/{id}/edit` (giữ `1 MiB` cho các route còn lại), nới timeout upload/download qua `http.ResponseController`, thêm `img-src 'self' blob:` vào CSP.
