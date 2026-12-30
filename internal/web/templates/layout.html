@@ -45,6 +45,9 @@
     {{end}}
     {{template "content" .}}
   </main>
+  {{if .HasUser}}
+  <script src="/static/app.js" defer></script>
+  {{end}}
 </body>
 </html>
 {{end}}

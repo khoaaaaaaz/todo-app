@@ -20,6 +20,7 @@ type Options struct {
 	TaskService   *service.TaskService
 	AuthService   *auth.Service
 	TrustProxy    bool
+	SecureCookie  bool
 	Logger        *slog.Logger
 	ExportHandler ExportHandler
 }
@@ -30,9 +31,11 @@ type Server struct {
 	tasks         *service.TaskService
 	auth          *auth.Service
 	trustProxy    bool
+	secureCookie  bool
 	logger        *slog.Logger
 	renderer      *templateRenderer
 	exportHandler ExportHandler
+	events        *eventBroker
 	handler       http.Handler
 }
 
@@ -60,9 +63,11 @@ func NewServer(opts Options) (*Server, error) {
 		tasks:         opts.TaskService,
 		auth:          opts.AuthService,
 		trustProxy:    opts.TrustProxy,
+		secureCookie:  opts.SecureCookie,
 		logger:        opts.Logger,
 		renderer:      renderer,
 		exportHandler: opts.ExportHandler,
+		events:        newEventBroker(),
 	}
 
 	mux := http.NewServeMux()
@@ -72,6 +77,13 @@ func NewServer(opts Options) (*Server, error) {
 	s.handler = csrf.Handler(mux)
 
 	return s, nil
+}
+
+// Close đóng mọi kết nối SSE đang mở để hỗ trợ tắt máy chủ êm (Graceful Shutdown).
+func (s *Server) Close() {
+	if s.events != nil {
+		s.events.Close()
+	}
 }
 
 // ServeHTTP ủy quyền request cho chuỗi middleware CSRF -> ServeMux.
@@ -99,8 +111,9 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	// POST /logout không bọc requireAuth để vẫn xóa được cookie trình duyệt ngay cả khi phiên đã hết hạn.
 	mux.HandleFunc("POST /logout", s.handleLogout)
 
-	// Quản lý công việc (Task CRUD + Export)
+	// Quản lý công việc (Task CRUD + Export + SSE cập nhật trực tiếp)
 	mux.Handle("GET /tasks", withAuth(s.handleListTasks))
+	mux.Handle("GET /tasks/events", withAuth(s.handleTaskEvents))
 	mux.Handle("GET /tasks/new", withAuth(s.handleNewTaskPage))
 	mux.Handle("POST /tasks", withAuth(s.handleCreateTask))
 	mux.Handle("GET /tasks/export", withAuth(s.handleExportTasks))

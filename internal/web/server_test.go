@@ -88,14 +88,25 @@ func doFormPost(h http.Handler, path string, form url.Values, cookie *http.Cooki
 	return rec
 }
 
-func doGet(h http.Handler, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+func doGet(h http.Handler, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, "http://example.com"+path, nil)
-	if cookie != nil {
-		req.AddCookie(cookie)
+	for _, c := range cookies {
+		if c != nil {
+			req.AddCookie(c)
+		}
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
+}
+
+func findCookie(rec *httptest.ResponseRecorder, name string) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
 }
 
 func loginViaHTTP(t *testing.T, h http.Handler, username, password string) *http.Cookie {
@@ -173,10 +184,13 @@ func TestWeb_LoginLogoutAndInvalidCredentials(t *testing.T) {
 		t.Errorf("GET /login khi đã đăng nhập = (%d, %q)", recLoginAgain.Code, recLoginAgain.Header().Get("Location"))
 	}
 
-	// Đăng xuất bằng POST -> PRG 303 + xóa cookie + vô hiệu hóa phiên cũ
+	// Đăng xuất bằng POST -> PRG 303 về /login sạch + gắn cookie todo_flash + vô hiệu hóa phiên cũ
 	recLogout := doFormPost(env.server, "/logout", nil, cookie)
-	if recLogout.Code != http.StatusSeeOther || recLogout.Header().Get("Location") != "/login?msg=logged_out" {
-		t.Errorf("POST /logout = (%d, %q); mong muốn (303, /login?msg=logged_out)", recLogout.Code, recLogout.Header().Get("Location"))
+	if recLogout.Code != http.StatusSeeOther || recLogout.Header().Get("Location") != "/login" {
+		t.Errorf("POST /logout = (%d, %q); mong muốn (303, /login)", recLogout.Code, recLogout.Header().Get("Location"))
+	}
+	if fc := findCookie(recLogout, flashCookieName); fc == nil || fc.Value != "logged_out" || !fc.HttpOnly {
+		t.Errorf("POST /logout phải gắn cookie flash logged_out (HttpOnly), nhận: %+v", fc)
 	}
 
 	recAfterLogout := doGet(env.server, "/tasks", cookie)
@@ -186,7 +200,7 @@ func TestWeb_LoginLogoutAndInvalidCredentials(t *testing.T) {
 
 	// POST /logout với cookie đã hết hạn vẫn xóa cookie trên trình duyệt (MaxAge == -1)
 	recExpiredLogout := doFormPost(env.server, "/logout", nil, &http.Cookie{Name: auth.SessionCookieName, Value: "expired-token"})
-	if recExpiredLogout.Code != http.StatusSeeOther || recExpiredLogout.Header().Get("Location") != "/login?msg=logged_out" {
+	if recExpiredLogout.Code != http.StatusSeeOther || recExpiredLogout.Header().Get("Location") != "/login" {
 		t.Errorf("POST /logout với cookie hết hạn = (%d, %q)", recExpiredLogout.Code, recExpiredLogout.Header().Get("Location"))
 	}
 	var cleared bool
@@ -218,7 +232,7 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 		t.Errorf("POST /tasks thiếu Summary status = %d; mong muốn 400", recInvalid.Code)
 	}
 
-	// 3. Thêm hợp lệ -> PRG 303 See Other
+	// 3. Thêm hợp lệ -> PRG 303 See Other về /tasks sạch + cookie flash 1 lần
 	recCreate := doFormPost(env.server, "/tasks", url.Values{
 		"date":    {"2026-12-30"},
 		"module":  {"Quản Lý Web"},
@@ -227,18 +241,31 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 		"status":  {"In Progress"},
 		"pic":     {"Khoa"},
 	}, cookie)
-	if recCreate.Code != http.StatusSeeOther || recCreate.Header().Get("Location") != "/tasks?msg=created" {
-		t.Fatalf("POST /tasks = (%d, %q); mong muốn (303, /tasks?msg=created)", recCreate.Code, recCreate.Header().Get("Location"))
+	if recCreate.Code != http.StatusSeeOther || recCreate.Header().Get("Location") != "/tasks" {
+		t.Fatalf("POST /tasks = (%d, %q); mong muốn (303, /tasks)", recCreate.Code, recCreate.Header().Get("Location"))
+	}
+	createFlash := findCookie(recCreate, flashCookieName)
+	if createFlash == nil || createFlash.Value != "created" {
+		t.Fatalf("POST /tasks phải gắn cookie flash created, nhận: %+v", createFlash)
 	}
 
-	// 4. Xem danh sách + lọc tiếng Việt có dấu
-	recList := doGet(env.server, "/tasks?msg=created&module=qu%E1%BA%A3n+l%C3%BD", cookie)
+	// 4. Người vừa tạo tải /tasks kèm flash cookie -> thấy thông báo ĐÚNG 1 LẦN và cookie bị xóa (MaxAge == -1)
+	recList := doGet(env.server, "/tasks?module=qu%E1%BA%A3n+l%C3%BD", cookie, createFlash)
 	if recList.Code != http.StatusOK {
 		t.Fatalf("GET /tasks status = %d; mong muốn 200", recList.Code)
 	}
 	body := recList.Body.String()
 	if !strings.Contains(body, "2026.12.30.001") || !strings.Contains(body, "Đã thêm công việc mới thành công.") {
 		t.Errorf("danh sách thiếu task hoặc thông báo flash")
+	}
+	if clearedFlash := findCookie(recList, flashCookieName); clearedFlash == nil || clearedFlash.MaxAge != -1 {
+		t.Errorf("cookie flash phải bị xóa ngay sau khi hiển thị 1 lần, nhận: %+v", clearedFlash)
+	}
+
+	// Bấm F5 (hoặc người khác tải /tasks không có flash cookie) -> KHÔNG thấy lại thông báo
+	recReload := doGet(env.server, "/tasks", cookie)
+	if strings.Contains(recReload.Body.String(), "Đã thêm công việc mới thành công.") {
+		t.Errorf("F5 hoặc người khác tải lại /tasks không được hiển thị thông báo của thao tác trước")
 	}
 
 	// Lọc sai định dạng ngày -> 400
@@ -267,8 +294,8 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 		"summary": {"Đã cập nhật lần 1"},
 		"status":  {"Done"},
 	}, cookie)
-	if recUpdate1.Code != http.StatusSeeOther || recUpdate1.Header().Get("Location") != "/tasks/2026.12.30.001?msg=updated" {
-		t.Fatalf("POST /tasks/.../edit = (%d, %q); mong muốn (303, /tasks/2026.12.30.001?msg=updated)", recUpdate1.Code, recUpdate1.Header().Get("Location"))
+	if recUpdate1.Code != http.StatusSeeOther || recUpdate1.Header().Get("Location") != "/tasks/2026.12.30.001" {
+		t.Fatalf("POST /tasks/.../edit = (%d, %q); mong muốn (303, /tasks/2026.12.30.001)", recUpdate1.Code, recUpdate1.Header().Get("Location"))
 	}
 
 	recConflict := doFormPost(env.server, "/tasks/2026.12.30.001/edit", url.Values{
@@ -291,8 +318,8 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 		t.Errorf("GET /tasks/.../delete status = %d; mong muốn 200", rec.Code)
 	}
 	recDel := doFormPost(env.server, "/tasks/2026.12.30.001/delete", nil, cookie)
-	if recDel.Code != http.StatusSeeOther || recDel.Header().Get("Location") != "/tasks?msg=deleted" {
-		t.Errorf("POST /tasks/.../delete = (%d, %q); mong muốn (303, /tasks?msg=deleted)", recDel.Code, recDel.Header().Get("Location"))
+	if recDel.Code != http.StatusSeeOther || recDel.Header().Get("Location") != "/tasks" {
+		t.Errorf("POST /tasks/.../delete = (%d, %q); mong muốn (303, /tasks)", recDel.Code, recDel.Header().Get("Location"))
 	}
 	if rec := doGet(env.server, "/tasks/2026.12.30.001", cookie); rec.Code != http.StatusNotFound {
 		t.Errorf("GET sau khi xóa status = %d; mong muốn 404", rec.Code)
@@ -480,10 +507,10 @@ func TestWeb_ChangePasswordAndExportHook(t *testing.T) {
 		t.Errorf("GET /tasks/export = (%d, %q, count=%d)", recExport.Code, recExport.Body.String(), exportedCount)
 	}
 
-	// Kiểm tra mã flash lạ không bị in vào HTML (chống content spoofing)
-	recSpoof := doGet(env.server, "/tasks?msg=PhishingMessage123", viewerCookie)
-	if strings.Contains(recSpoof.Body.String(), "PhishingMessage123") {
-		t.Error("mã msg lạ trên URL không được phép hiển thị trong HTML")
+	// Kiểm tra mã flash lạ (từ URL hoặc cookie giả) không bị in vào HTML (chống content spoofing)
+	recSpoof := doGet(env.server, "/tasks?msg=PhishingMessage123", viewerCookie, &http.Cookie{Name: flashCookieName, Value: "PhishingCookie456"})
+	if strings.Contains(recSpoof.Body.String(), "PhishingMessage123") || strings.Contains(recSpoof.Body.String(), "PhishingCookie456") {
+		t.Error("mã flash lạ không được phép hiển thị trong HTML")
 	}
 
 	// Viewer tự đổi mật khẩu: sai MK cũ -> 400; đúng -> 303 + hủy phiên cũ
@@ -502,8 +529,11 @@ func TestWeb_ChangePasswordAndExportHook(t *testing.T) {
 		"current_password": {"OldPass123"},
 		"new_password":     {"NewPass456"},
 	}, viewerCookie)
-	if recOKPass.Code != http.StatusSeeOther || recOKPass.Header().Get("Location") != "/login?msg=password_changed" {
+	if recOKPass.Code != http.StatusSeeOther || recOKPass.Header().Get("Location") != "/login" {
 		t.Errorf("POST /account/password hợp lệ = (%d, %q)", recOKPass.Code, recOKPass.Header().Get("Location"))
+	}
+	if fc := findCookie(recOKPass, flashCookieName); fc == nil || fc.Value != "password_changed" {
+		t.Errorf("POST /account/password phải gắn cookie flash password_changed, nhận: %+v", fc)
 	}
 
 	// Cookie cũ lập tức bị đá về /login
@@ -606,4 +636,76 @@ func TestWeb_LoginRateLimitIgnoresSpoofedXFF(t *testing.T) {
 			t.Errorf("lần thứ 3 dù đổi X-Forwarded-For giả và LB xoay vòng vẫn phải bị chặn 429, nhận %d", rec.Code)
 		}
 	}
+}
+
+func TestWeb_SSELiveTaskUpdatesAndCleanClose(t *testing.T) {
+	ctx := context.Background()
+	env := setupTestWebEnv(t, nil)
+
+	if _, err := env.authSvc.CreateUser(ctx, env.admin, "xem", "XemPass123", model.RoleViewer); err != nil {
+		t.Fatalf("CreateUser(xem) lỗi = %v", err)
+	}
+	adminCookie := loginViaHTTP(t, env.server, "boss", "BossPass123")
+	viewerCookie := loginViaHTTP(t, env.server, "xem", "XemPass123")
+
+	// Chưa đăng nhập gọi /tasks/events -> 303 về /login
+	recUnauth := doGet(env.server, "/tasks/events", nil)
+	if recUnauth.Code != http.StatusSeeOther || recUnauth.Header().Get("Location") != "/login" {
+		t.Fatalf("GET /tasks/events chưa đăng nhập = (%d, %q)", recUnauth.Code, recUnauth.Header().Get("Location"))
+	}
+
+	// Kiểm tra phục vụ /static/app.js thành công
+	recJS := doGet(env.server, "/static/app.js", nil)
+	if recJS.Code != http.StatusOK || !strings.Contains(recJS.Body.String(), "EventSource") {
+		t.Fatalf("GET /static/app.js thất bại: status=%d", recJS.Code)
+	}
+
+	// Viewer mở luồng SSE /tasks/events -> khi Admin thêm việc, Viewer lập tức nhận sự kiện "event: tasks"
+	ts := httptest.NewServer(env.server)
+	defer ts.Close()
+	defer env.server.Close()
+
+	sseCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(sseCtx, http.MethodGet, ts.URL+"/tasks/events", nil)
+	if err != nil {
+		t.Fatalf("NewRequest lỗi = %v", err)
+	}
+	req.AddCookie(viewerCookie)
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("kết nối SSE lỗi = %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("SSE header sai: status=%d content-type=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+
+	// Đọc dòng ": connected" ban đầu
+	buf := make([]byte, 512)
+	n, err := resp.Body.Read(buf)
+	if err != nil || !strings.Contains(string(buf[:n]), ": connected") {
+		t.Fatalf("không nhận được tín hiệu kết nối SSE ban đầu: %q, err=%v", string(buf[:n]), err)
+	}
+
+	// Admin thêm 1 công việc mới -> phát sự kiện SSE ngay lập tức tới Viewer
+	recAdd := doFormPost(env.server, "/tasks", url.Values{
+		"date":    {"2026-12-30"},
+		"summary": {"Công việc live realtime"},
+		"status":  {"New"},
+	}, adminCookie)
+	if recAdd.Code != http.StatusSeeOther {
+		t.Fatalf("admin POST /tasks status = %d; mong muốn 303", recAdd.Code)
+	}
+
+	n, err = resp.Body.Read(buf)
+	if err != nil || !strings.Contains(string(buf[:n]), "event: tasks") {
+		t.Fatalf("Viewer không nhận được sự kiện SSE sau khi Admin thêm việc: %q, err=%v", string(buf[:n]), err)
+	}
+
+	// Gọi env.server.Close() phải đóng luồng SSE sạch sẽ ngay lập tức (phục vụ Graceful Shutdown)
+	env.server.Close()
+	cancel()
 }

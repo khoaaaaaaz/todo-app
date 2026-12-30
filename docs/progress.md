@@ -14,7 +14,7 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 6** | Giao diện Web (`internal/web`) | **Hoàn thành** | Đã merge PR `#4` (`feat/web` → `main`), CI xanh |
 | **Phần 7** | Export Excel `.xlsx` (`internal/export`) | **Hoàn thành** | Đã merge PR `#5` (`feat/export` → `main`), CI xanh |
 | **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | **Hoàn thành** | Đã push `main`, CI xanh, gắn tag `v1.0.0-rc1` |
-| **Phần 9** | Deploy lên Render Free + Turso Free | **Đang làm** | Xong Bước 9.1 (`Dockerfile`, `.dockerignore`, cross-compile Linux `CGO_ENABLED=0`, hướng dẫn deploy); tiếp theo: Bước 9.2 (deploy thật & tag `v1.0.0`) |
+| **Phần 9** | Deploy lên Render Free + Turso Free | **Hoàn thành** | Live tại `https://todo-maker.onrender.com` + Turso Singapore; đã xác minh `PROD-01..06` (gồm chặn `429` khi giả mạo `X-Forwarded-For`); sẵn sàng gắn tag `v1.0.0` |
 
 ---
 
@@ -89,10 +89,12 @@ Cập nhật sau mỗi bước hoàn thành.
   * Bổ sung đủ 100% test tự động từ bảng kiểm thử QA (gồm `DB-04` concurrent `-race`, `WEB-03` SQLi, `AUTH-03`, `AUTH-08`, `ROLE-01..09`, `XLS-05`) và hoàn thành toàn bộ kiểm thử thủ công cục bộ.
 * **GitHub Checkpoint:** Đã push lên `main`, CI xanh và gắn tag `v1.0.0-rc1`.
 
-### Phần 9: Deploy lên Render Free + Turso Free — Đang thực hiện
+### Phần 9: Deploy lên Render Free + Turso Free — Hoàn thành
 * **Bước 9.1 (Hoàn thành):**
-  * Tạo `Dockerfile` multi-stage (`golang:1.27-alpine` build `CGO_ENABLED=0` → `alpine:3.21` kèm `ca-certificates` cho kết nối TLS tới Turso và chạy dưới user không phải root `appuser`).
+  * Tạo `Dockerfile` multi-stage (`golang:1.27-alpine` build `CGO_ENABLED=0` → `alpine:3.21` kèm `ca-certificates` cho kết nối TLS tới Turso, `WORKDIR /data` và chạy dưới user không phải root `appuser`).
   * Tạo `.dockerignore` loại bỏ `.git`, `*.db*`, `.env*`, file binary khỏi Docker build context.
-  * Cập nhật `README.md` hướng dẫn build Docker cục bộ và triển khai chi tiết lên Turso Free + Render Free (Singapore).
-* **Bước 9.2 (Tiếp theo):**
-  * Push `Dockerfile` lên `main`, tạo DB Turso production + Web Service Render Free, khởi tạo `admin`, kiểm tra `X-Forwarded-For` + rate-limit thực tế, hoàn tất checklist `PROD-01..07`, và gắn tag `v1.0.0`.
+  * Cập nhật `README.md` hướng dẫn build Docker cục bộ (`BLD-04` PASS) và triển khai chi tiết lên Turso Free + Render Free (Singapore).
+* **Bước 9.2 (Hoàn thành):**
+  * Tạo DB Turso production (`todo-prod`, Singapore) và triển khai Web Service trên Render Free (Singapore) tại `https://todo-maker.onrender.com`, tạo `admin` qua `-create-admin`.
+  * Kiểm tra thực tế **PROD-05** (giả mạo `X-Forwarded-For` trên Render) phát hiện Render xoay vòng IP load balancer nội bộ ở cuối `X-Forwarded-For` → nâng cấp `auth.ClientIP` ưu tiên `CF-Connecting-IP` / `True-Client-IP` khi `APP_TRUST_PROXY=true` và kiểm chứng trực tiếp trên Render trả `HTTP 429` trong ~600ms (chặn trước PBKDF2!).
+* **GitHub Checkpoint:** Push cập nhật `docs/` lên `main`, xác nhận CI xanh và gắn tag phát hành chính thức **`v1.0.0`**.

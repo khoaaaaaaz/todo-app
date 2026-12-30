@@ -68,13 +68,15 @@ todo-app/
         └── migrations/
             └── 001_init.sql        # Khởi tạo bảng tasks, counters, users, sessions và index
     └── web/
-        ├── handlers.go             # Toàn bộ HTTP handler: Auth, Task CRUD (PRG 303, 403/404/409), Đổi MK, Quản lý user
+        ├── events.go               # eventBroker + SSE (GET /tasks/events) cập nhật danh sách trực tiếp không cần F5
+        ├── handlers.go             # Toàn bộ HTTP handler: Auth, Task CRUD (PRG 303, flash cookie 1 lần, 403/404/409), Đổi MK, Quản lý user
         ├── middleware.go           # Context user, requireAuth, requireAdmin, http.CrossOriginProtection (CSRF)
         ├── middleware_test.go      # Unit test truncateRunes, render toàn bộ template + chống XSS, middleware, CSRF
         ├── server.go               # web.Server, đăng ký route theo method trên http.ServeMux, gắn lớp CSRF
-        ├── server_test.go          # Test tích hợp httptest: login, 403/404/409, PRG 303, CSRF, đủ 3 vai trò, đổi MK
+        ├── server_test.go          # Test tích hợp httptest: login, 403/404/409, PRG 303, flash 1 lần, SSE, CSRF, đủ 3 vai trò
         ├── templates.go            # Nhúng embed.FS (templates/*.html, static/*), buffered render, FuncMap
         ├── static/
+        │   ├── app.js              # Client SSE gọn nhẹ (CSP 'self') tự làm mới bảng /tasks tại chỗ khi có thay đổi
         │   └── style.css           # CSS responsive thuần (không phụ thuộc CDN ngoài)
         └── templates/              # 9 template HTML (layout, login, tasks_list, detail, form, delete, password, users, error)
 ```
@@ -108,7 +110,7 @@ todo-app/
 
 ### `internal/auth`
 * `password.go`: Sử dụng `crypto/pbkdf2` (chuẩn Go, PBKDF2-HMAC-SHA256, 600.000 vòng, salt 16 byte ngẫu nhiên từ `crypto/rand`) và `subtle.ConstantTimeCompare` chống timing attack; `HashToken` dùng SHA-256 để DB không bao giờ chứa session token gốc.
-* `ratelimit.go`: `LoginLimiter` giới hạn số lượt thử theo IP (chạy trước PBKDF2) và số lần đăng nhập sai theo `username` (tự động mở khóa sau thời hạn), tự dọn map hết hạn tránh tràn RAM; `ClientIP`/`ClientIPWithHops` chỉ đọc `X-Forwarded-For` khi `APP_TRUST_PROXY=true` và lấy từ phía phải để chống giả mạo header.
+* `ratelimit.go`: `LoginLimiter` giới hạn số lượt thử theo IP (chạy trước PBKDF2) và số lần đăng nhập sai theo `username` (tự động mở khóa sau thời hạn), tự dọn map hết hạn tránh tràn RAM; `ClientIP`/`ClientIPWithHops` chỉ tin proxy header khi `APP_TRUST_PROXY=true` (ưu tiên `CF-Connecting-IP`/`True-Client-IP` trên Render+Cloudflare, fallback sang `X-Forwarded-For` từ phải sang).
 * `auth.go`: Quản lý phiên bằng `rand.Text()` (lưu SHA-256 trong `sessions`), cookie `HttpOnly`/`Secure`/`SameSite=Lax`, xác thực luôn `JOIN` `sessions` + `users`, quản lý user cho `admin` (chống khóa/hạ quyền `admin` cuối cùng trong 1 transaction), và `CreateAdminFromEnv` khởi tạo admin đầu tiên từ biến môi trường không lộ mật khẩu.
 
 ### `internal/web`

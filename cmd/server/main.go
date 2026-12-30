@@ -169,6 +169,7 @@ func runServer(cfg config.Config, logger *slog.Logger) error {
 		TaskService:   taskSvc,
 		AuthService:   authSvc,
 		TrustProxy:    cfg.TrustProxy,
+		SecureCookie:  cfg.SecureCookie,
 		Logger:        logger,
 		ExportHandler: export.NewHTTPHandler(nil),
 	})
@@ -199,6 +200,8 @@ func runServer(cfg config.Config, logger *slog.Logger) error {
 		return nil
 	case <-sigCtx.Done():
 		logger.Info("nhận tín hiệu dừng, đang tắt máy chủ an toàn...")
+		// Đóng các kết nối SSE đang mở trước khi Shutdown để không chờ hết 10s.
+		webSrv.Close()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), gracefulShutdownLimit)
 		defer cancel()
 		if err := httpSrv.Shutdown(shutdownCtx); err != nil {

@@ -11,7 +11,9 @@ import (
 	"todo-app/internal/model"
 )
 
-// flashMessages ánh xạ mã thông báo cố định sang chuỗi tiếng Việt (chặn content spoofing từ query URL).
+const flashCookieName = "todo_flash"
+
+// flashMessages ánh xạ mã thông báo cố định sang chuỗi tiếng Việt (chặn content spoofing).
 var flashMessages = map[string]string{
 	"created":          "Đã thêm công việc mới thành công.",
 	"updated":          "Đã cập nhật công việc thành công.",
@@ -24,24 +26,55 @@ var flashMessages = map[string]string{
 	"password_reset":   "Đã đặt lại mật khẩu và hủy phiên cũ của người dùng.",
 }
 
-func flashFromRequest(r *http.Request) string {
-	return flashMessages[r.URL.Query().Get("msg")]
+// setFlash gắn cookie thông báo dùng 1 lần riêng cho trình duyệt của người vừa thao tác
+// (không đưa lên URL nên bấm F5 hoặc chia sẻ link sẽ không lặp lại hay hiện cho người khác).
+func (s *Server) setFlash(w http.ResponseWriter, code string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     flashCookieName,
+		Value:    code,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.secureCookie,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   60,
+	})
 }
 
-func (s *Server) basePage(r *http.Request, title string, compact bool) pageBase {
+// popFlash đọc và xóa ngay cookie thông báo dùng 1 lần; bỏ qua mọi mã không nằm trong allow-list.
+func (s *Server) popFlash(w http.ResponseWriter, r *http.Request) string {
+	if r.Header.Get("X-Requested-With") == "live-refresh" {
+		return ""
+	}
+	c, err := r.Cookie(flashCookieName)
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     flashCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.secureCookie,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
+	return flashMessages[c.Value]
+}
+
+func (s *Server) basePage(w http.ResponseWriter, r *http.Request, title string, compact bool) pageBase {
 	u, ok := currentUser(r.Context())
 	return pageBase{
 		Title:   title,
 		User:    u,
 		HasUser: ok,
 		Compact: compact,
-		Flash:   flashFromRequest(r),
+		Flash:   s.popFlash(w, r),
 	}
 }
 
 func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int, heading, msg, backURL string) {
 	data := errorPageData{
-		pageBase:   s.basePage(r, heading, true),
+		pageBase:   s.basePage(w, r, heading, true),
 		StatusCode: status,
 		Heading:    heading,
 		Message:    msg,
@@ -76,7 +109,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.renderer.render(w, http.StatusOK, "login.html", loginPageData{
-		pageBase: s.basePage(r, "Đăng nhập", true),
+		pageBase: s.basePage(w, r, "Đăng nhập", true),
 	})
 }
 
@@ -122,7 +155,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 			msg = "Không thể đăng nhập lúc này, vui lòng thử lại sau."
 		}
 
-		base := s.basePage(r, "Đăng nhập", true)
+		base := s.basePage(w, r, "Đăng nhập", true)
 		base.Error = msg
 		s.renderer.render(w, status, "login.html", loginPageData{
 			pageBase: base,
@@ -142,7 +175,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.SetCookie(w, s.auth.ClearSessionCookie())
-	http.Redirect(w, r, "/login?msg=logged_out", http.StatusSeeOther)
+	s.setFlash(w, "logged_out")
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
 // --- Danh sách, Lọc & Export công việc ---
@@ -177,7 +211,7 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
 	filter := filterFromRequest(r)
 
-	base := s.basePage(r, "Danh sách công việc", false)
+	base := s.basePage(w, r, "Danh sách công việc", false)
 	data := tasksListPageData{
 		pageBase: base,
 		Filter:   filter,
@@ -216,7 +250,7 @@ func (s *Server) handleExportTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(tasks) == 0 {
-		base := s.basePage(r, "Danh sách công việc", false)
+		base := s.basePage(w, r, "Danh sách công việc", false)
 		base.Error = "Không có công việc nào phù hợp để xuất Excel."
 		s.renderer.render(w, http.StatusBadRequest, "tasks_list.html", tasksListPageData{
 			pageBase:  base,
@@ -242,7 +276,7 @@ func (s *Server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.renderer.render(w, http.StatusOK, "task_detail.html", taskDetailPageData{
-		pageBase: s.basePage(r, "Chi tiết "+task.ID, false),
+		pageBase: s.basePage(w, r, "Chi tiết "+task.ID, false),
 		Task:     task,
 	})
 }
@@ -255,7 +289,7 @@ func (s *Server) handleNewTaskPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.renderer.render(w, http.StatusOK, "task_form.html", taskFormPageData{
-		pageBase: s.basePage(r, "Thêm công việc", false),
+		pageBase: s.basePage(w, r, "Thêm công việc", false),
 		Task:     model.Task{Status: model.StatusNew},
 		Statuses: model.AllStatus(),
 		IsEdit:   false,
@@ -283,7 +317,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 
 	if _, err := s.tasks.Add(r.Context(), actor, input); err != nil {
 		if errors.Is(err, model.ErrInvalidInput) || errors.Is(err, model.ErrLimit) {
-			base := s.basePage(r, "Thêm công việc", false)
+			base := s.basePage(w, r, "Thêm công việc", false)
 			base.Error = err.Error()
 			s.renderer.render(w, http.StatusBadRequest, "task_form.html", taskFormPageData{
 				pageBase: base,
@@ -297,7 +331,9 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/tasks?msg=created", http.StatusSeeOther)
+	s.events.Publish()
+	s.setFlash(w, "created")
+	http.Redirect(w, r, "/tasks", http.StatusSeeOther)
 }
 
 func (s *Server) handleEditTaskPage(w http.ResponseWriter, r *http.Request) {
@@ -315,7 +351,7 @@ func (s *Server) handleEditTaskPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.renderer.render(w, http.StatusOK, "task_form.html", taskFormPageData{
-		pageBase: s.basePage(r, "Sửa "+task.ID, false),
+		pageBase: s.basePage(w, r, "Sửa "+task.ID, false),
 		Task:     task,
 		Statuses: model.AllStatus(),
 		IsEdit:   true,
@@ -348,7 +384,7 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 
 	if err := s.tasks.Update(r.Context(), actor, input); err != nil {
 		if errors.Is(err, model.ErrInvalidInput) {
-			base := s.basePage(r, "Sửa "+id, false)
+			base := s.basePage(w, r, "Sửa "+id, false)
 			base.Error = err.Error()
 			s.renderer.render(w, http.StatusBadRequest, "task_form.html", taskFormPageData{
 				pageBase: base,
@@ -362,7 +398,9 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/tasks/"+url.PathEscape(id)+"?msg=updated", http.StatusSeeOther)
+	s.events.Publish()
+	s.setFlash(w, "updated")
+	http.Redirect(w, r, "/tasks/"+url.PathEscape(id), http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteTaskPage(w http.ResponseWriter, r *http.Request) {
@@ -380,7 +418,7 @@ func (s *Server) handleDeleteTaskPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.renderer.render(w, http.StatusOK, "task_delete.html", taskDetailPageData{
-		pageBase: s.basePage(r, "Xóa "+task.ID, true),
+		pageBase: s.basePage(w, r, "Xóa "+task.ID, true),
 		Task:     task,
 	})
 }
@@ -394,13 +432,15 @@ func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/tasks?msg=deleted", http.StatusSeeOther)
+	s.events.Publish()
+	s.setFlash(w, "deleted")
+	http.Redirect(w, r, "/tasks", http.StatusSeeOther)
 }
 
 // --- Đổi mật khẩu của chính mình ---
 
 func (s *Server) handleChangePasswordPage(w http.ResponseWriter, r *http.Request) {
-	s.renderer.render(w, http.StatusOK, "change_password.html", s.basePage(r, "Đổi mật khẩu", true))
+	s.renderer.render(w, http.StatusOK, "change_password.html", s.basePage(w, r, "Đổi mật khẩu", true))
 }
 
 func (s *Server) handleChangePasswordSubmit(w http.ResponseWriter, r *http.Request) {
@@ -429,7 +469,7 @@ func (s *Server) handleChangePasswordSubmit(w http.ResponseWriter, r *http.Reque
 			msg = "Không thể đổi mật khẩu lúc này, vui lòng thử lại sau."
 		}
 
-		base := s.basePage(r, "Đổi mật khẩu", true)
+		base := s.basePage(w, r, "Đổi mật khẩu", true)
 		base.Error = msg
 		s.renderer.render(w, status, "change_password.html", base)
 		return
@@ -437,7 +477,8 @@ func (s *Server) handleChangePasswordSubmit(w http.ResponseWriter, r *http.Reque
 
 	// Phiên cũ đã bị xóa trong DB -> xóa cookie trình duyệt và chuyển về trang đăng nhập.
 	http.SetCookie(w, s.auth.ClearSessionCookie())
-	http.Redirect(w, r, "/login?msg=password_changed", http.StatusSeeOther)
+	s.setFlash(w, "password_changed")
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
 // --- Quản lý người dùng (Admin) ---
@@ -449,7 +490,7 @@ func (s *Server) renderUsersPage(w http.ResponseWriter, r *http.Request, status 
 		s.renderServiceError(w, r, err, "/tasks")
 		return
 	}
-	base := s.basePage(r, "Quản lý người dùng", false)
+	base := s.basePage(w, r, "Quản lý người dùng", false)
 	base.Error = errMsg
 	s.renderer.render(w, status, "users.html", usersPageData{
 		pageBase: base,
@@ -476,7 +517,8 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		s.renderAdminActionError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/users?msg=user_created", http.StatusSeeOther)
+	s.setFlash(w, "user_created")
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
 func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request) {
@@ -491,7 +533,8 @@ func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request) {
 		s.renderAdminActionError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/users?msg=role_updated", http.StatusSeeOther)
+	s.setFlash(w, "role_updated")
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
 func (s *Server) handleUpdateUserStatus(w http.ResponseWriter, r *http.Request) {
@@ -510,7 +553,8 @@ func (s *Server) handleUpdateUserStatus(w http.ResponseWriter, r *http.Request) 
 		s.renderAdminActionError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/users?msg=status_updated", http.StatusSeeOther)
+	s.setFlash(w, "status_updated")
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
 func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request) {
@@ -525,7 +569,8 @@ func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request)
 		s.renderAdminActionError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/users?msg=password_reset", http.StatusSeeOther)
+	s.setFlash(w, "password_reset")
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
 func (s *Server) renderAdminActionError(w http.ResponseWriter, r *http.Request, err error) {

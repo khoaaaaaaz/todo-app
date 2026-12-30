@@ -1,10 +1,11 @@
 {{define "content"}}
-<div class="page-header">
+<div id="tasks-live-root" class="page-header">
   <div>
     <h1>Danh sách công việc</h1>
-    <p class="page-subtitle">{{len .Tasks}} công việc{{if or .Filter.Date .Filter.Status .Filter.Module}} phù hợp bộ lọc{{end}}</p>
+    <p id="tasks-count" class="page-subtitle">{{len .Tasks}} công việc{{if or .Filter.Date .Filter.Status .Filter.Module}} phù hợp bộ lọc{{end}}</p>
   </div>
   <div class="actions">
+    <span id="tasks-export-slot">
     {{if .ExportURL}}
       {{if .Tasks}}
       <a class="btn" href="{{.ExportURL}}">
@@ -18,6 +19,7 @@
       </button>
       {{end}}
     {{end}}
+    </span>
     {{if canAdd .User}}
     <a class="btn btn-primary" href="/tasks/new">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -53,7 +55,7 @@
   </form>
 </div>
 
-<div class="card card-flush">
+<div id="tasks-table-container" class="card card-flush">
   {{if .Tasks}}
   <div class="table-wrap">
     <table>
