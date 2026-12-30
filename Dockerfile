@@ -16,10 +16,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/todo-se
 FROM alpine:3.21
 
 RUN apk add --no-cache ca-certificates \
-    && adduser -D -H -u 10001 appuser
+    && adduser -D -H -u 10001 appuser \
+    && mkdir -p /data \
+    && chown appuser:appuser /data
 
 COPY --from=builder /out/todo-server /usr/local/bin/todo-server
 
+WORKDIR /data
 USER appuser
 EXPOSE 8080
 
