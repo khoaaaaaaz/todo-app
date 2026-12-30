@@ -13,8 +13,8 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 5** | Đăng nhập, Phiên & Quản lý người dùng (`internal/auth`) | **Hoàn thành** | Đã merge PR `#3` (`feat/auth` → `main`), CI xanh |
 | **Phần 6** | Giao diện Web (`internal/web`) | **Hoàn thành** | Đã merge PR `#4` (`feat/web` → `main`), CI xanh |
 | **Phần 7** | Export Excel `.xlsx` (`internal/export`) | **Hoàn thành** | Đã merge PR `#5` (`feat/export` → `main`), CI xanh |
-| **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | **Hoàn thành (chờ test local & tag `v1.0.0-rc1`)** | Xong `cmd/server/main.go`, `main_test.go`, `/healthz` (`SELECT 1`), security headers, `-backup`, `-create-admin`, `README.md` |
-| **Phần 9** | Deploy lên Render Free + Turso Free | Chưa làm | Multi-stage `Dockerfile`, Turso Singapore, Render Singapore |
+| **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | **Hoàn thành** | Đã push `main`, CI xanh, gắn tag `v1.0.0-rc1` |
+| **Phần 9** | Deploy lên Render Free + Turso Free | **Đang làm** | Xong Bước 9.1 (`Dockerfile`, `.dockerignore`, cross-compile Linux `CGO_ENABLED=0`, hướng dẫn deploy); tiếp theo: Bước 9.2 (deploy thật & tag `v1.0.0`) |
 
 ---
 
@@ -87,4 +87,12 @@ Cập nhật sau mỗi bước hoàn thành.
   * Vá toàn bộ 8 điểm review (trả `413` trên form quá lớn, chặn `-backup` với nguồn không tồn tại, `go mod tidy`, tăng `counters` nguyên tử với `RETURNING seq`, `POST /logout` xóa cookie ngay cả khi phiên hết hạn, chống dò `username` theo thời gian bằng dummy PBKDF2, thông báo lỗi ngày thuần tiếng Việt).
   * Thiết kế lại giao diện responsive (`style.css` + 9 template, cỡ chữ dễ đọc, vô hiệu hóa xuất Excel khi 0 việc, thông báo xanh tự mờ bằng pure CSS, sửa lỗi UTF-8 mojibake ở `layout.html`).
   * Bổ sung đủ 100% test tự động từ bảng kiểm thử QA (gồm `DB-04` concurrent `-race`, `WEB-03` SQLi, `AUTH-03`, `AUTH-08`, `ROLE-01..09`, `XLS-05`) và hoàn thành toàn bộ kiểm thử thủ công cục bộ.
-* **GitHub Checkpoint:** Commit + push nhánh `feat/server`, mở PR → `main`, xác nhận CI xanh, merge và gắn tag `v1.0.0-rc1` trước khi sang Phần 9 (Deploy).
+* **GitHub Checkpoint:** Đã push lên `main`, CI xanh và gắn tag `v1.0.0-rc1`.
+
+### Phần 9: Deploy lên Render Free + Turso Free — Đang thực hiện
+* **Bước 9.1 (Hoàn thành):**
+  * Tạo `Dockerfile` multi-stage (`golang:1.27-alpine` build `CGO_ENABLED=0` → `alpine:3.21` kèm `ca-certificates` cho kết nối TLS tới Turso và chạy dưới user không phải root `appuser`).
+  * Tạo `.dockerignore` loại bỏ `.git`, `*.db*`, `.env*`, file binary khỏi Docker build context.
+  * Cập nhật `README.md` hướng dẫn build Docker cục bộ và triển khai chi tiết lên Turso Free + Render Free (Singapore).
+* **Bước 9.2 (Tiếp theo):**
+  * Push `Dockerfile` lên `main`, tạo DB Turso production + Web Service Render Free, khởi tạo `admin`, kiểm tra `X-Forwarded-For` + rate-limit thực tế, hoàn tất checklist `PROD-01..07`, và gắn tag `v1.0.0`.

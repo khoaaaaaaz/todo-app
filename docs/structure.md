@@ -18,9 +18,11 @@ todo-app/
 ├── .github/
 │   └── workflows/
 │       └── ci.yml              # GitHub Actions CI: gofmt, go vet, go test -race -cover, govulncheck
+├── .dockerignore               # Chặn đưa .git, *.db, .env, binary vào Docker build context
 ├── .gitattributes              # Ép chuẩn xuống dòng LF cho *.go và *.sh (tránh lỗi gofmt trên CI Linux)
 ├── .gitignore                  # Chặn commit *.db, .env, file binary build
-├── README.md                   # Tổng quan dự án, bảng biến môi trường và lệnh chạy test
+├── Dockerfile                  # Multi-stage build (golang:1.27-alpine CGO_ENABLED=0 -> alpine:3.21 + ca-certificates + non-root)
+├── README.md                   # Tổng quan, chạy local, backup local/Turso, và hướng dẫn deploy Render + Turso
 ├── final_go_plan.md            # Kế hoạch tổng thể 9 phần
 ├── go.mod                      # Module todo-app (Go 1.27.5, ghim modernc.org/sqlite & libsql-client-go)
 ├── go.sum                      # Checksum khóa phiên bản các thư viện phụ thuộc

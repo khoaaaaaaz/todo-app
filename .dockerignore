@@ -1,0 +1,15 @@
+# Keep Docker build context clean and never leak local DBs or secrets into image layers
+.git
+.github
+docs
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+*.exe
+*.test
+*.out
+coverage.out
+final_go_plan.md
+README.md
