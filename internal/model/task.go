@@ -54,7 +54,7 @@ type Task struct {
 
 func (t Task) Validate() error {
 	if _, err := time.Parse(DateLayout, t.Date); err != nil {
-		return fmt.Errorf("%w: ngày %q không hợp lệ (cần định dạng YYYY-MM-DD): %w", ErrInvalidInput, t.Date, err)
+		return fmt.Errorf("%w: ngày %q không hợp lệ (cần định dạng YYYY-MM-DD)", ErrInvalidInput, t.Date)
 	}
 
 	if strings.TrimSpace(t.Summary) == "" {
@@ -70,7 +70,7 @@ func (t Task) Validate() error {
 func NewID(date string, seq int) (string, error) {
 	parsed, err := time.Parse(DateLayout, date)
 	if err != nil {
-		return "", fmt.Errorf("%w: ngày %q không hợp lệ (cần định dạng YYYY-MM-DD): %w", ErrInvalidInput, date, err)
+		return "", fmt.Errorf("%w: ngày %q không hợp lệ (cần định dạng YYYY-MM-DD)", ErrInvalidInput, date)
 	}
 	if seq < 1 {
 		return "", fmt.Errorf("%w: số thứ tự %d phải lớn hơn hoặc bằng 1", ErrInvalidInput, seq)

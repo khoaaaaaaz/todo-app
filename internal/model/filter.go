@@ -18,7 +18,7 @@ type Filter struct {
 func (f Filter) Validate() error {
 	if d := strings.TrimSpace(f.Date); d != "" {
 		if _, err := time.Parse(DateLayout, d); err != nil {
-			return fmt.Errorf("%w: ngày lọc %q không hợp lệ (cần định dạng YYYY-MM-DD): %w", ErrInvalidInput, d, err)
+			return fmt.Errorf("%w: ngày lọc %q không hợp lệ (cần định dạng YYYY-MM-DD)", ErrInvalidInput, d)
 		}
 	}
 

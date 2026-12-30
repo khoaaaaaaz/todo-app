@@ -34,30 +34,24 @@ func (s *SQLiteStorage) Add(ctx context.Context, t model.Task) (model.Task, erro
 		_ = tx.Rollback()
 	}()
 
-	var currentSeq int
-	err = tx.QueryRowContext(ctx, `SELECT seq FROM counters WHERE date = ?`, t.Date).Scan(&currentSeq)
+	// Tăng bộ đếm nguyên tử trong 1 câu lệnh duy nhất để tránh xung đột ghi trên Turso.
+	// Khi seq đã bằng 999, mệnh đề WHERE seq < 999 không khớp nên không tăng seq và trả sql.ErrNoRows.
+	var nextSeq int
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO counters (date, seq) VALUES (?, 1)
+		ON CONFLICT(date) DO UPDATE SET seq = seq + 1 WHERE seq < 999
+		RETURNING seq`, t.Date,
+	).Scan(&nextSeq)
 	if errors.Is(err, sql.ErrNoRows) {
-		currentSeq = 0
-	} else if err != nil {
-		return model.Task{}, fmt.Errorf("không thể đọc bộ đếm cho ngày %q: %w", t.Date, err)
-	}
-
-	if currentSeq >= 999 {
 		return model.Task{}, model.ErrLimit
 	}
+	if err != nil {
+		return model.Task{}, fmt.Errorf("không thể cấp số thứ tự cho ngày %q: %w", t.Date, err)
+	}
 
-	nextSeq := currentSeq + 1
 	id, err := model.NewID(t.Date, nextSeq)
 	if err != nil {
 		return model.Task{}, err
-	}
-
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO counters (date, seq) VALUES (?, ?)
-		ON CONFLICT(date) DO UPDATE SET seq = excluded.seq`,
-		t.Date, nextSeq,
-	); err != nil {
-		return model.Task{}, fmt.Errorf("không thể cập nhật bộ đếm cho ngày %q: %w", t.Date, err)
 	}
 
 	t.ID = id

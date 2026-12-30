@@ -175,6 +175,21 @@ func TestWeb_LoginLogoutAndInvalidCredentials(t *testing.T) {
 	if recAfterLogout.Code != http.StatusSeeOther || recAfterLogout.Header().Get("Location") != "/login" {
 		t.Errorf("GET /tasks bằng cookie đã logout = (%d, %q); mong muốn (303, /login)", recAfterLogout.Code, recAfterLogout.Header().Get("Location"))
 	}
+
+	// POST /logout với cookie đã hết hạn vẫn xóa cookie trên trình duyệt (MaxAge == -1)
+	recExpiredLogout := doFormPost(env.server, "/logout", nil, &http.Cookie{Name: auth.SessionCookieName, Value: "expired-token"})
+	if recExpiredLogout.Code != http.StatusSeeOther || recExpiredLogout.Header().Get("Location") != "/login?msg=logged_out" {
+		t.Errorf("POST /logout với cookie hết hạn = (%d, %q)", recExpiredLogout.Code, recExpiredLogout.Header().Get("Location"))
+	}
+	var cleared bool
+	for _, c := range recExpiredLogout.Result().Cookies() {
+		if c.Name == auth.SessionCookieName && c.MaxAge == -1 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Error("POST /logout với cookie hết hạn phải trả Set-Cookie MaxAge=-1 để xóa cookie trình duyệt")
+	}
 }
 
 func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {

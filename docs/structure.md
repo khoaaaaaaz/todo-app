@@ -24,6 +24,10 @@ todo-app/
 ├── final_go_plan.md            # Kế hoạch tổng thể 9 phần
 ├── go.mod                      # Module todo-app (Go 1.27.5, ghim modernc.org/sqlite & libsql-client-go)
 ├── go.sum                      # Checksum khóa phiên bản các thư viện phụ thuộc
+├── cmd/
+│   └── server/
+│       ├── main.go             # Entry point: HTTP timeouts, MaxBytesReader, security headers, /healthz, graceful shutdown, -create-admin, -backup
+│       └── main_test.go        # Unit test /healthz (200/503), security headers, panic recovery, giới hạn body, backup & khôi phục
 ├── docs/
 │   ├── progress.md             # Theo dõi tiến độ từng bước và lịch sử GitHub Checkpoint
 │   └── structure.md            # Tài liệu cấu trúc thư mục và trách nhiệm từng package (file này)
@@ -114,3 +118,8 @@ todo-app/
 ### `internal/export`
 * Tạo tệp Excel `.xlsx` chuẩn OOXML thuần Go không cần thư viện ngoài bằng `archive/zip` + `encoding/xml` (đủ 5 file XML chuẩn).
 * Lọc ký tự điều khiển XML 1.0 không hợp lệ (`SanitizeXML10`), dùng ô `inlineStr` kèm `xml:space="preserve"` tránh lỗi công thức/CSV injection, và cung cấp `NewHTTPHandler` gắn tên tệp `tasks_YYYYMMDD_HHMMSS.xlsx` theo giờ Việt Nam.
+
+### `cmd/server`
+* Điểm khởi chạy duy nhất lắp ghép toàn bộ `config → storage → service + auth + export → web`.
+* Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
+* Hỗ trợ chế độ CLI `-create-admin` (đọc env vars không in/log mật khẩu) và `-backup <file>` (`VACUUM INTO` cho SQLite cục bộ).
