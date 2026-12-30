@@ -8,8 +8,8 @@ Cập nhật sau mỗi bước hoàn thành.
 | :--- | :--- | :---: | :--- |
 | **Phần 1** | Hoàn thiện tầng Model (`internal/model`) | **Hoàn thành** | Đã push lên `main` (`coverage: 100.0%`) |
 | **Phần 2** | Nền tảng dự án, Cấu hình, Docs & GitHub CI (`internal/config`, `.github`) | **Hoàn thành** | Đã push lên `main` — GitHub Actions CI Xanh (PASS) |
-| **Phần 3** | Storage — SQLite Local & Turso Cloud (`internal/storage`) | **Hoàn thành (chờ merge `feat/storage`)** | Xong Bước 3.1, 3.2, 3.3; `TestTursoIntegration` **PASS (3.51s)** trên Turso Singapore |
-| **Phần 4** | Tầng Service (`internal/service`) | Chưa làm | Nghiệp vụ, múi giờ `Asia/Ho_Chi_Minh`, audit log |
+| **Phần 3** | Storage — SQLite Local & Turso Cloud (`internal/storage`) | **Hoàn thành** | Đã merge PR `#1` (`feat/storage` → `main`), CI xanh, `TestTursoIntegration` PASS (3.51s) |
+| **Phần 4** | Tầng Service (`internal/service`) | **Hoàn thành (chờ push CI)** | Xong `TaskService` + Mock Storage + test phân quyền, múi giờ VN, concurrency |
 | **Phần 5** | Đăng nhập, Phiên & Quản lý người dùng (`internal/auth`) | Chưa làm | PBKDF2, rate-limit theo IP & username, session JOIN user |
 | **Phần 6** | Giao diện Web (`internal/web`) | Chưa làm | `html/template`, PRG `303`, CSRF `http.CrossOriginProtection` |
 | **Phần 7** | Export Excel `.xlsx` (`internal/export`) | Chưa làm | OOXML thuần Go với `archive/zip` & lọc ký tự điều khiển XML 1.0 |
@@ -33,7 +33,7 @@ Cập nhật sau mỗi bước hoàn thành.
   * Tạo `.github/workflows/ci.yml` tự động chạy trên `ubuntu-latest` khi push/PR vào `main`: `gofmt -l .`, `go vet ./...`, `go test -v -race -cover ./...`, và `govulncheck ./...` (với quyền tối thiểu `contents: read` và `concurrency` hủy run cũ).
 * **GitHub Checkpoint:** Đã push lên `main` và GitHub Actions CI báo **Xanh (PASS)**.
 
-### Phần 3: Storage — SQLite Local & Turso Cloud (`internal/storage`) — Hoàn thành (chờ merge `feat/storage`)
+### Phần 3: Storage — SQLite Local & Turso Cloud (`internal/storage`) — Hoàn thành
 * **Bước 3.1 (Hoàn thành):**
   * Cài và ghim phiên bản `modernc.org/sqlite` và `github.com/tursodatabase/libsql-client-go/libsql` trong `go.mod` (chỉ import driver trong `db.go` để dễ thay thế).
   * Tạo `internal/storage/migrations/001_init.sql` định nghĩa 5 bảng (`tasks`, `counters`, `users`, `sessions`, và `schema_migrations` do migrator quản lý).
@@ -44,4 +44,10 @@ Cập nhật sau mỗi bước hoàn thành.
   * Tạo `internal/storage/sqlite_storage_test.go`: Unit Test đầy đủ bằng `t.TempDir()`.
 * **Bước 3.3 (Hoàn thành):**
   * Tạo `internal/storage/turso_test.go`: đã chạy `TestTursoIntegration` **PASS (3.51s)** trên database Turso thật (`todo-test`, region Singapore), xác nhận `OpenDB`, `SELECT 1`, `Migrate` lũy đẳng và đủ 5 hàm CRUD hoạt động chính xác trên cloud.
-* **GitHub Checkpoint:** Push nhánh `feat/storage`, xác nhận CI xanh và merge vào `main`.
+* **GitHub Checkpoint:** Đã mở PR `#1` (`feat/storage` → `main`), CI xanh và merge vào `main`.
+
+### Phần 4: Tầng Service (`internal/service`) — Hoàn thành (chờ push CI)
+* **Bước 4.1 (Hoàn thành):**
+  * Tạo `internal/service/task_service.go`: `TaskService` nhận `storage.Storage`, `now func() time.Time` (nhúng `time/tzdata`, mặc định `Asia/Ho_Chi_Minh`), và `*slog.Logger`. Truyền `actor model.User` theo từng lời gọi hàm (không lưu field) để an toàn đồng thời; gán mặc định `Date`, `Status=New`, `UpdatedDate`, `CreatedBy`, kiểm tra quyền bằng `model.CanAdd`/`CanModify`, chặn sửa `ID`/`CreatedBy`, ghi audit log.
+  * Tạo `internal/service/task_service_test.go`: viết `mockStorage` trong RAM (an toàn `-race`), test đủ 3 vai trò (`viewer`/`member`/`admin` + user bị khóa), test đổi ngày UTC → giờ Việt Nam (UTC+7), test đầy đủ lỗi (`ErrForbidden`, `ErrInvalidInput`, `ErrNotFound`, `ErrConflict`, `ErrLimit`) và test gọi đồng thời nhiều goroutine.
+* **GitHub Checkpoint:** Commit + push lên GitHub (nhánh `feat/service` hoặc `main`), xác nhận CI xanh trước khi sang Phần 5.

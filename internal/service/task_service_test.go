@@ -1,0 +1,404 @@
+package service
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"todo-app/internal/config"
+	"todo-app/internal/model"
+	"todo-app/internal/storage"
+)
+
+// mockStorage là Storage giả lập trong bộ nhớ (an toàn đồng thời với sync.Mutex)
+// giúp test tầng Service nhanh mà không cần mở file SQLite.
+type mockStorage struct {
+	mu       sync.Mutex
+	tasks    map[string]model.Task
+	counters map[string]int
+}
+
+var _ storage.Storage = (*mockStorage)(nil)
+
+func newMockStorage() *mockStorage {
+	return &mockStorage{
+		tasks:    make(map[string]model.Task),
+		counters: make(map[string]int),
+	}
+}
+
+func (m *mockStorage) Add(_ context.Context, t model.Task) (model.Task, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	seq := m.counters[t.Date]
+	if seq >= 999 {
+		return model.Task{}, model.ErrLimit
+	}
+	nextSeq := seq + 1
+	id, err := model.NewID(t.Date, nextSeq)
+	if err != nil {
+		return model.Task{}, err
+	}
+
+	m.counters[t.Date] = nextSeq
+	t.ID = id
+	t.Version = 1
+	m.tasks[id] = t
+	return t, nil
+}
+
+func (m *mockStorage) Get(_ context.Context, id string) (model.Task, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	t, ok := m.tasks[id]
+	if !ok {
+		return model.Task{}, model.ErrNotFound
+	}
+	return t, nil
+}
+
+func (m *mockStorage) Update(_ context.Context, t model.Task) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cur, ok := m.tasks[t.ID]
+	if !ok {
+		return model.ErrNotFound
+	}
+	if cur.Version != t.Version {
+		return model.ErrConflict
+	}
+	t.Version = cur.Version + 1
+	t.CreatedBy = cur.CreatedBy
+	m.tasks[t.ID] = t
+	return nil
+}
+
+func (m *mockStorage) Delete(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, ok := m.tasks[id]; !ok {
+		return model.ErrNotFound
+	}
+	delete(m.tasks, id)
+	return nil
+}
+
+func (m *mockStorage) List(_ context.Context, f model.Filter) ([]model.Task, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	res := make([]model.Task, 0, len(m.tasks))
+	for _, t := range m.tasks {
+		if f.Match(t) {
+			res = append(res, t)
+		}
+	}
+	slices.SortFunc(res, func(a, b model.Task) int {
+		return cmp.Compare(b.ID, a.ID)
+	})
+	return res, nil
+}
+
+func TestTaskService_AddDefaultsAndVietnamTimezone(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStorage()
+
+	// 2026-12-30 18:30:00 UTC tương ứng 2026-12-31 01:30:00 giờ Việt Nam (UTC+7).
+	fixedUTC := func() time.Time {
+		return time.Date(2026, 12, 30, 18, 30, 0, 0, time.UTC)
+	}
+
+	var logBuf bytes.Buffer
+	logger := config.NewLogger(&logBuf, slog.LevelInfo)
+	svc := NewTaskService(store, fixedUTC, logger)
+
+	member := model.User{Username: "  Khoa  ", Role: model.RoleMember}
+	created, err := svc.Add(ctx, member, model.Task{
+		ID:        "fake-id-must-be-ignored",
+		Summary:   "Kiểm tra múi giờ VN",
+		CreatedBy: "someone-else",
+	})
+	if err != nil {
+		t.Fatalf("Add() lỗi = %v", err)
+	}
+
+	if created.Date != "2026-12-31" {
+		t.Errorf("Date = %q; mong muốn 2026-12-31 (giờ VN UTC+7)", created.Date)
+	}
+	if created.UpdatedDate != "2026-12-31" {
+		t.Errorf("UpdatedDate = %q; mong muốn 2026-12-31", created.UpdatedDate)
+	}
+	if created.ID != "2026.12.31.001" {
+		t.Errorf("ID = %q; mong muốn 2026.12.31.001", created.ID)
+	}
+	if created.Status != model.StatusNew {
+		t.Errorf("Status = %q; mong muốn mặc định %q", created.Status, model.StatusNew)
+	}
+	if created.CreatedBy != "khoa" {
+		t.Errorf("CreatedBy = %q; mong muốn \"khoa\"", created.CreatedBy)
+	}
+	if created.Version != 1 {
+		t.Errorf("Version = %d; mong muốn 1", created.Version)
+	}
+
+	// Kiểm tra audit log có ghi actor và task_id.
+	logOut := logBuf.String()
+	if !strings.Contains(logOut, `"action":"task.add"`) || !strings.Contains(logOut, `"task_id":"2026.12.31.001"`) {
+		t.Errorf("audit log thiếu thông tin cần thiết: %s", logOut)
+	}
+}
+
+func TestTaskService_RBACPermissions(t *testing.T) {
+	ctx := context.Background()
+	fixedNow := func() time.Time {
+		return time.Date(2026, 12, 30, 9, 0, 0, 0, vnLocation)
+	}
+
+	viewer := model.User{Username: "v1", Role: model.RoleViewer}
+	memberA := model.User{Username: "khoa", Role: model.RoleMember}
+	memberB := model.User{Username: "lan", Role: model.RoleMember}
+	admin := model.User{Username: "boss", Role: model.RoleAdmin}
+	disabledAdmin := model.User{Username: "boss", Role: model.RoleAdmin, Disabled: true}
+
+	t.Run("Add theo từng vai trò", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			actor     model.User
+			wantErrIs error
+		}{
+			{name: "viewer bị từ chối", actor: viewer, wantErrIs: model.ErrForbidden},
+			{name: "member được thêm", actor: memberA, wantErrIs: nil},
+			{name: "admin được thêm", actor: admin, wantErrIs: nil},
+			{name: "admin bị khóa bị từ chối", actor: disabledAdmin, wantErrIs: model.ErrForbidden},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				svc := NewTaskService(newMockStorage(), fixedNow, nil)
+				_, err := svc.Add(ctx, tc.actor, model.Task{Summary: "Công việc mẫu"})
+				if !errors.Is(err, tc.wantErrIs) {
+					t.Errorf("Add() lỗi = %v; mong muốn %v", err, tc.wantErrIs)
+				}
+			})
+		}
+	})
+
+	t.Run("Get và List theo từng vai trò", func(t *testing.T) {
+		store := newMockStorage()
+		svc := NewTaskService(store, fixedNow, nil)
+		created, err := svc.Add(ctx, memberA, model.Task{Summary: "Việc A", Module: "Auth"})
+		if err != nil {
+			t.Fatalf("seed Add() lỗi = %v", err)
+		}
+
+		for _, actor := range []model.User{viewer, memberA, memberB, admin} {
+			if _, err := svc.Get(ctx, actor, created.ID); err != nil {
+				t.Errorf("Get() cho %s (%s) lỗi = %v", actor.Username, actor.Role, err)
+			}
+			items, err := svc.List(ctx, actor, model.Filter{})
+			if err != nil || len(items) != 1 {
+				t.Errorf("List() cho %s (%s) = (%d items, %v); mong muốn 1 item", actor.Username, actor.Role, len(items), err)
+			}
+		}
+
+		if _, err := svc.Get(ctx, disabledAdmin, created.ID); !errors.Is(err, model.ErrForbidden) {
+			t.Errorf("Get() cho user bị khóa lỗi = %v; mong muốn %v", err, model.ErrForbidden)
+		}
+		if _, err := svc.List(ctx, disabledAdmin, model.Filter{}); !errors.Is(err, model.ErrForbidden) {
+			t.Errorf("List() cho user bị khóa lỗi = %v; mong muốn %v", err, model.ErrForbidden)
+		}
+	})
+
+	t.Run("Update phân quyền sở hữu và giữ nguyên CreatedBy", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			actor     model.User
+			wantErrIs error
+		}{
+			{name: "viewer không được sửa", actor: viewer, wantErrIs: model.ErrForbidden},
+			{name: "member khác không được sửa việc của khoa", actor: memberB, wantErrIs: model.ErrForbidden},
+			{name: "member tự sửa việc mình tạo", actor: memberA, wantErrIs: nil},
+			{name: "admin sửa việc của người khác", actor: admin, wantErrIs: nil},
+			{name: "admin bị khóa không được sửa", actor: disabledAdmin, wantErrIs: model.ErrForbidden},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				store := newMockStorage()
+				svc := NewTaskService(store, fixedNow, nil)
+				created, err := svc.Add(ctx, memberA, model.Task{Summary: "Việc của khoa"})
+				if err != nil {
+					t.Fatalf("seed Add() lỗi = %v", err)
+				}
+
+				upd := created
+				upd.Summary = "Đã sửa"
+				upd.CreatedBy = tc.actor.Username // thử giả mạo CreatedBy
+
+				err = svc.Update(ctx, tc.actor, upd)
+				if !errors.Is(err, tc.wantErrIs) {
+					t.Fatalf("Update() lỗi = %v; mong muốn %v", err, tc.wantErrIs)
+				}
+				if tc.wantErrIs == nil {
+					got, _ := store.Get(ctx, created.ID)
+					if got.CreatedBy != "khoa" {
+						t.Errorf("CreatedBy bị thay đổi thành %q; mong muốn giữ nguyên \"khoa\"", got.CreatedBy)
+					}
+					if got.Version != 2 {
+						t.Errorf("Version = %d; mong muốn 2", got.Version)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("Delete phân quyền sở hữu", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			actor     model.User
+			wantErrIs error
+		}{
+			{name: "viewer không được xóa", actor: viewer, wantErrIs: model.ErrForbidden},
+			{name: "member khác không được xóa việc của khoa", actor: memberB, wantErrIs: model.ErrForbidden},
+			{name: "member tự xóa việc mình tạo", actor: memberA, wantErrIs: nil},
+			{name: "admin xóa việc của người khác", actor: admin, wantErrIs: nil},
+			{name: "admin bị khóa không được xóa", actor: disabledAdmin, wantErrIs: model.ErrForbidden},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				store := newMockStorage()
+				svc := NewTaskService(store, fixedNow, nil)
+				created, err := svc.Add(ctx, memberA, model.Task{Summary: "Việc của khoa"})
+				if err != nil {
+					t.Fatalf("seed Add() lỗi = %v", err)
+				}
+
+				err = svc.Delete(ctx, tc.actor, created.ID)
+				if !errors.Is(err, tc.wantErrIs) {
+					t.Errorf("Delete() lỗi = %v; mong muốn %v", err, tc.wantErrIs)
+				}
+			})
+		}
+	})
+}
+
+func TestTaskService_ErrorCases(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStorage()
+	svc := NewTaskService(store, nil, nil)
+	admin := model.User{Username: "boss", Role: model.RoleAdmin}
+
+	// ErrInvalidInput khi Summary trống
+	if _, err := svc.Add(ctx, admin, model.Task{Summary: "   "}); !errors.Is(err, model.ErrInvalidInput) {
+		t.Errorf("Add() Summary trống lỗi = %v; mong muốn %v", err, model.ErrInvalidInput)
+	}
+
+	// ErrInvalidInput khi ID rỗng ở Get, Update, Delete
+	if _, err := svc.Get(ctx, admin, "  "); !errors.Is(err, model.ErrInvalidInput) {
+		t.Errorf("Get() ID rỗng lỗi = %v; mong muốn %v", err, model.ErrInvalidInput)
+	}
+	if err := svc.Update(ctx, admin, model.Task{ID: ""}); !errors.Is(err, model.ErrInvalidInput) {
+		t.Errorf("Update() ID rỗng lỗi = %v; mong muốn %v", err, model.ErrInvalidInput)
+	}
+	if err := svc.Delete(ctx, admin, ""); !errors.Is(err, model.ErrInvalidInput) {
+		t.Errorf("Delete() ID rỗng lỗi = %v; mong muốn %v", err, model.ErrInvalidInput)
+	}
+
+	// ErrInvalidInput khi Filter sai định dạng
+	if _, err := svc.List(ctx, admin, model.Filter{Date: "invalid"}); !errors.Is(err, model.ErrInvalidInput) {
+		t.Errorf("List() filter sai lỗi = %v; mong muốn %v", err, model.ErrInvalidInput)
+	}
+
+	// ErrNotFound ở Get, Update, Delete
+	if _, err := svc.Get(ctx, admin, "2026.12.30.999"); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("Get() không tồn tại lỗi = %v; mong muốn %v", err, model.ErrNotFound)
+	}
+	if err := svc.Update(ctx, admin, model.Task{ID: "2026.12.30.999", Date: "2026-12-30", Summary: "X", Status: model.StatusNew}); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("Update() không tồn tại lỗi = %v; mong muốn %v", err, model.ErrNotFound)
+	}
+	if err := svc.Delete(ctx, admin, "2026.12.30.999"); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("Delete() không tồn tại lỗi = %v; mong muốn %v", err, model.ErrNotFound)
+	}
+
+	// ErrInvalidInput khi Update dữ liệu không hợp lệ
+	created, err := svc.Add(ctx, admin, model.Task{Date: "2026-12-30", Summary: "Hợp lệ"})
+	if err != nil {
+		t.Fatalf("Add() lỗi = %v", err)
+	}
+	badUpd := created
+	badUpd.Summary = ""
+	if err := svc.Update(ctx, admin, badUpd); !errors.Is(err, model.ErrInvalidInput) {
+		t.Errorf("Update() Summary trống lỗi = %v; mong muốn %v", err, model.ErrInvalidInput)
+	}
+
+	// ErrConflict khi hai người cùng sửa 1 version
+	upd1 := created
+	upd1.Summary = "Người 1 sửa"
+	if err := svc.Update(ctx, admin, upd1); err != nil {
+		t.Fatalf("Update() người 1 lỗi = %v", err)
+	}
+	upd2 := created // vẫn giữ Version = 1
+	upd2.Summary = "Người 2 sửa"
+	if err := svc.Update(ctx, admin, upd2); !errors.Is(err, model.ErrConflict) {
+		t.Errorf("Update() sai version lỗi = %v; mong muốn %v", err, model.ErrConflict)
+	}
+
+	// ErrLimit khi vượt quá 999 việc trong ngày
+	store.mu.Lock()
+	store.counters["2026-12-30"] = 999
+	store.mu.Unlock()
+	if _, err := svc.Add(ctx, admin, model.Task{Date: "2026-12-30", Summary: "Việc thứ 1000"}); !errors.Is(err, model.ErrLimit) {
+		t.Errorf("Add() vượt 999 lỗi = %v; mong muốn %v", err, model.ErrLimit)
+	}
+}
+
+func TestTaskService_ConcurrentActorsRaceFree(t *testing.T) {
+	ctx := context.Background()
+	svc := NewTaskService(newMockStorage(), func() time.Time {
+		return time.Date(2026, 12, 30, 10, 0, 0, 0, vnLocation)
+	}, nil)
+
+	actors := []model.User{
+		{Username: "khoa", Role: model.RoleMember},
+		{Username: "lan", Role: model.RoleMember},
+		{Username: "boss", Role: model.RoleAdmin},
+	}
+
+	var wg sync.WaitGroup
+	for _, actor := range actors {
+		wg.Add(1)
+		go func(u model.User) {
+			defer wg.Done()
+			for range 10 {
+				created, err := svc.Add(ctx, u, model.Task{Summary: "Tạo song song bởi " + u.Username})
+				if err != nil {
+					t.Errorf("Add(%s) lỗi = %v", u.Username, err)
+					return
+				}
+				if created.CreatedBy != u.Username {
+					t.Errorf("rò rỉ actor giữa các goroutine: CreatedBy=%q, mong muốn=%q", created.CreatedBy, u.Username)
+				}
+			}
+		}(actor)
+	}
+	wg.Wait()
+
+	all, err := svc.List(ctx, actors[2], model.Filter{})
+	if err != nil {
+		t.Fatalf("List() lỗi = %v", err)
+	}
+	if len(all) != 30 {
+		t.Errorf("tổng số việc = %d; mong muốn 30", len(all))
+	}
+}

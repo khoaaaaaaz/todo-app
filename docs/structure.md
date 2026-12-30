@@ -39,6 +39,9 @@ todo-app/
     │   ├── task_test.go        # Unit test Status, Task.Validate, NewID
     │   ├── user.go             # Role, User, chuẩn hóa/kiểm tra username & password, hàm phân quyền thuần túy
     │   └── user_test.go        # Unit test bảng phân quyền 3 vai trò và validation tài khoản
+    ├── service/
+    │   ├── task_service.go     # Tầng nghiệp vụ: phân quyền theo actor, múi giờ VN (time/tzdata), mặc định, audit log
+    │   └── task_service_test.go# Unit test bằng mockStorage trong RAM (RBAC, UTC+7, lỗi, concurrency)
     └── storage/
         ├── db.go                   # OpenDB (rẽ nhánh SQLite local / Turso libSQL) & Migrate dùng embed.FS
         ├── db_test.go              # Unit test OpenDB, PRAGMA, idempotent migration, DSN builder
@@ -64,9 +67,15 @@ todo-app/
 * Chạy tự động trên `ubuntu-latest` mỗi khi push hoặc mở Pull Request vào nhánh `main`.
 * Kiểm tra đủ 4 lớp chất lượng: định dạng code (`gofmt -l .`), phân tích tĩnh (`go vet ./...`), kiểm thử có phát hiện data race (`go test -v -race -cover ./...`), và quét lỗ hổng bảo mật (`govulncheck ./...`).
 
-### `internal/storage` *(hoàn thành code Phần 3)*
+### `internal/storage`
 * Cô lập duy nhất import của 2 driver (`modernc.org/sqlite` và `libsql-client-go`) trong `db.go` để dễ thay đổi về sau.
 * `OpenDB` tự chọn kết nối SQLite cục bộ (bật `foreign_keys`, `WAL`, `busy_timeout`, `SetMaxOpenConns(1)`) hoặc Turso cloud (không chạy PRAGMA cục bộ).
 * `Migrate` nhúng file SQL bằng `embed.FS` vào thẳng binary và chạy tuần tự trong transaction, ghi nhận vào bảng `schema_migrations`.
 * `Storage` interface tách biệt tầng nghiệp vụ (`service`) khỏi DB thật; `SQLiteStorage` triển khai 5 hàm CRUD với truy vấn tham số hóa `?`, transaction ACID cho bộ đếm `001..999`, Optimistic Locking (`version`), và lọc `Module` tiếng Việt có dấu trong Go.
 * `turso_test.go` xác minh migration và toàn bộ 5 hàm chạy đúng trên Turso cloud thật, đồng thời tự `t.Skip` khi chạy cục bộ/CI không có secret.
+
+### `internal/service`
+* Phụ thuộc vào `storage.Storage` (interface), `now func() time.Time` và `*slog.Logger` qua Dependency Injection — hoàn toàn độc lập với SQLite/Turso hay HTTP.
+* Nhúng `time/tzdata` để quy đổi múi giờ `Asia/Ho_Chi_Minh` chạy đúng trên mọi môi trường (Windows, Alpine Docker).
+* Nhận `actor model.User` theo từng lời gọi hàm (không lưu trạng thái user trên struct dùng chung) để tránh data race khi nhiều người dùng thao tác đồng thời.
+* Kiểm tra quyền dựa trên bản ghi thật từ Storage, khóa bất biến `ID` và `CreatedBy`, và ghi audit log bằng `log/slog`.
