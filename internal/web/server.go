@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"todo-app/internal/auth"
+	"todo-app/internal/export"
 	"todo-app/internal/model"
 	"todo-app/internal/service"
 )
@@ -45,6 +46,9 @@ func NewServer(opts Options) (*Server, error) {
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if opts.ExportHandler == nil {
+		opts.ExportHandler = export.NewHTTPHandler(nil)
 	}
 
 	renderer, err := newTemplateRenderer(opts.Logger)
