@@ -38,6 +38,9 @@ todo-app/
     ├── config/
     │   ├── config.go           # Đọc & kiểm tra biến môi trường, khởi tạo log/slog ẩn secret
     │   └── config_test.go      # Unit test mặc định, ghi đè qua t.Setenv, kiểm tra ẩn token/password trong log
+    ├── export/
+    │   ├── xlsx.go             # Xuất .xlsx chuẩn OOXML thuần Go (archive/zip, inlineStr, SanitizeXML10, HTTP handler)
+    │   └── xlsx_test.go        # Unit test zip.NewReader, xml.Unmarshal, tiếng Việt, ký tự điều khiển, header tải file
     ├── model/
     │   ├── errors.go           # 5 sentinel errors tiếng Việt (ErrNotFound, ErrForbidden, ErrConflict, ErrLimit, ErrInvalidInput)
     │   ├── filter.go           # Bộ lọc Task (Date, Status, Module tiếng Việt không phân biệt hoa thường)
@@ -105,5 +108,9 @@ todo-app/
 ### `internal/web`
 * `templates.go` + `templates/` + `static/style.css`: Nhúng toàn bộ HTML/CSS vào binary qua `embed.FS`, tự động chống XSS bằng `html/template`, cắt cột `Detail` theo `rune` (`truncateRunes`), giữ nguyên 8 tiêu đề cột tiếng Anh, và đệm đầu ra qua `bytes.Buffer` trước khi gửi HTTP.
 * `middleware.go`: Middleware `requireAuth`, `requireAdmin` và bảo vệ CSRF bằng `http.CrossOriginProtection` chuẩn Go.
-* `server.go` + `handlers.go`: Routing theo method trên `http.ServeMux`, áp dụng PRG (`303 See Other`) sau mọi `POST` thành công, trả đúng mã lỗi `400/401/403/404/409/429/500`, không lộ lỗi SQL ra trình duyệt, và có sẵn hook `ExportHandler` cho Phần 7.
-* `server_test.go`: Bộ kiểm thử tích hợp end-to-end bằng `net/http/httptest` cho cả 3 vai trò (`viewer`, `member`, `admin`), CSRF, PRG `303`, Optimistic Locking `409`, và đổi mật khẩu.
+* `server.go` + `handlers.go`: Routing theo method trên `http.ServeMux`, áp dụng PRG (`303 See Other`) sau mọi `POST` thành công, trả đúng mã lỗi `400/401/403/404/409/429/500`, không lộ lỗi SQL ra trình duyệt, và gắn mặc định `GET /tasks/export` tới `internal/export`.
+* `server_test.go`: Bộ kiểm thử tích hợp end-to-end bằng `net/http/httptest` cho cả 3 vai trò (`viewer`, `member`, `admin`), CSRF, PRG `303`, Optimistic Locking `409`, đổi mật khẩu và tải file `.xlsx`.
+
+### `internal/export`
+* Tạo tệp Excel `.xlsx` chuẩn OOXML thuần Go không cần thư viện ngoài bằng `archive/zip` + `encoding/xml` (đủ 5 file XML chuẩn).
+* Lọc ký tự điều khiển XML 1.0 không hợp lệ (`SanitizeXML10`), dùng ô `inlineStr` kèm `xml:space="preserve"` tránh lỗi công thức/CSV injection, và cung cấp `NewHTTPHandler` gắn tên tệp `tasks_YYYYMMDD_HHMMSS.xlsx` theo giờ Việt Nam.

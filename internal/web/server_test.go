@@ -1,6 +1,8 @@
 package web
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -440,5 +442,35 @@ func TestWeb_ChangePasswordAndExportHook(t *testing.T) {
 	recOldCookie := doGet(env.server, "/tasks", viewerCookie)
 	if recOldCookie.Code != http.StatusSeeOther || recOldCookie.Header().Get("Location") != "/login" {
 		t.Errorf("cookie cũ sau đổi MK vẫn truy cập được: (%d, %q)", recOldCookie.Code, recOldCookie.Header().Get("Location"))
+	}
+}
+
+func TestWeb_DefaultXLSXExportEndToEnd(t *testing.T) {
+	ctx := context.Background()
+	env := setupTestWebEnv(t, nil) // dùng mặc định export.NewHTTPHandler
+
+	if _, err := env.taskSvc.Add(ctx, env.admin, model.Task{
+		Date:    "2026-12-30",
+		Module:  "Quản Lý",
+		Summary: "Xuất báo cáo cuối năm",
+	}); err != nil {
+		t.Fatalf("Add() lỗi = %v", err)
+	}
+
+	adminCookie := loginViaHTTP(t, env.server, "boss", "BossPass123")
+	rec := doGet(env.server, "/tasks/export?module=qu%E1%BA%A3n+l%C3%BD", adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /tasks/export status = %d; mong muốn 200", rec.Code)
+	}
+	disp := rec.Header().Get("Content-Disposition")
+	if !strings.HasPrefix(disp, `attachment; filename="tasks_`) || !strings.HasSuffix(disp, `.xlsx"`) {
+		t.Errorf("Content-Disposition không đúng chuẩn: %q", disp)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatalf("response /tasks/export không phải tệp .xlsx hợp lệ: %v", err)
+	}
+	if len(zr.File) != 5 {
+		t.Errorf("số file trong .xlsx = %d; mong muốn 5", len(zr.File))
 	}
 }

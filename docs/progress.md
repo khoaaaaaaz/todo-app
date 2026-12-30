@@ -11,8 +11,8 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 3** | Storage — SQLite Local & Turso Cloud (`internal/storage`) | **Hoàn thành** | Đã merge PR `#1` (`feat/storage` → `main`), CI xanh, `TestTursoIntegration` PASS (3.51s) |
 | **Phần 4** | Tầng Service (`internal/service`) | **Hoàn thành** | Đã merge `feat/service` → `main`, CI xanh (`coverage: 97.4%`) |
 | **Phần 5** | Đăng nhập, Phiên & Quản lý người dùng (`internal/auth`) | **Hoàn thành** | Đã merge PR `#3` (`feat/auth` → `main`), CI xanh |
-| **Phần 6** | Giao diện Web (`internal/web`) | **Hoàn thành (chờ push CI)** | Xong Bước 6.1, 6.2, 6.3 (templates, CSS, PRG `303`, CSRF, full `httptest` suite) |
-| **Phần 7** | Export Excel `.xlsx` (`internal/export`) | Chưa làm | OOXML thuần Go với `archive/zip` & lọc ký tự điều khiển XML 1.0 |
+| **Phần 6** | Giao diện Web (`internal/web`) | **Hoàn thành** | Đã merge PR `#4` (`feat/web` → `main`), CI xanh |
+| **Phần 7** | Export Excel `.xlsx` (`internal/export`) | **Hoàn thành (chờ push CI)** | Xong `WriteXLSX` thuần Go (`archive/zip`), lọc XML 1.0, gắn `GET /tasks/export` + tests |
 | **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | Chưa làm | Timeouts, security headers, `/healthz` (`SELECT 1`), `-backup` |
 | **Phần 9** | Deploy lên Render Free + Turso Free | Chưa làm | Multi-stage `Dockerfile`, Turso Singapore, Render Singapore |
 
@@ -61,7 +61,7 @@ Cập nhật sau mỗi bước hoàn thành.
   * Tạo `internal/auth/auth.go` & `auth_test.go`: quản lý phiên bằng `rand.Text()` (DB chỉ lưu SHA-256), cookie `HttpOnly`/`Secure`/`SameSite=Lax`, xác thực luôn `JOIN` `sessions` + `users` (hiệu lực ngay khi đổi quyền/khóa), tự dọn phiên hết hạn, xóa phiên khi đăng xuất/đổi mật khẩu/khóa/reset mật khẩu, quản lý user cho `admin` (chống khóa/hạ quyền `admin` cuối cùng trong cùng 1 transaction), và `CreateAdminFromEnv` đọc `APP_ADMIN_USERNAME`/`APP_ADMIN_PASSWORD` không in/log mật khẩu.
 * **GitHub Checkpoint:** Đã merge PR `#3` (`feat/auth` → `main`), CI xanh.
 
-### Phần 6: Giao diện Web (`internal/web`) — Hoàn thành (chờ push CI)
+### Phần 6: Giao diện Web (`internal/web`) — Hoàn thành
 * **Bước 6.1 (Hoàn thành):**
   * Tạo bộ giao diện `html/template` nhúng qua `embed` (`layout.html`, `login.html`, `tasks_list.html`, `task_detail.html`, `task_form.html`, `task_delete.html`, `change_password.html`, `users.html`, `error.html`) và CSS responsive (`static/style.css`).
   * Tạo `internal/web/templates.go` (`truncateRunes` cắt `Detail` theo `rune` không hỏng tiếng Việt, buffered render) và `internal/web/middleware.go` (`requireAuth`, `requireAdmin`, `http.CrossOriginProtection` chống CSRF) kèm `middleware_test.go`.
@@ -69,4 +69,11 @@ Cập nhật sau mỗi bước hoàn thành.
   * Tạo `internal/web/server.go` & `handlers.go`: đăng ký đầy đủ route theo method trên `http.ServeMux` (Go 1.22+), bọc toàn bộ bằng `http.CrossOriginProtection`, xử lý Đăng nhập/Đăng xuất, Task CRUD + lọc + `version` ẩn chống sửa trùng `409`, Đổi mật khẩu, Quản lý user cho `admin`, ánh xạ mã thông báo flash cố định chống content spoofing, mọi `POST` thành công trả PRG `303 See Other`.
 * **Bước 6.3 (Hoàn thành):**
   * Tạo `internal/web/server_test.go` dùng `net/http/httptest` test toàn diện: tài nguyên tĩnh, chặn chưa đăng nhập, đăng nhập/đăng xuất, PRG `303`, lọc tiếng Việt, lỗi `400`/`401`/`403`/`404`/`409`, đủ 3 vai trò (`viewer`/`member`/`admin`), quản lý user + chặn khóa admin cuối (`409`), CSRF cross-site (`403`), đổi mật khẩu hủy phiên cũ, và hook Export.
-* **GitHub Checkpoint:** Commit + push nhánh `feat/web`, mở PR → `main`, xác nhận CI xanh và merge trước khi sang Phần 7.
+* **GitHub Checkpoint:** Đã merge PR `#4` (`feat/web` → `main`), CI xanh.
+
+### Phần 7: Export Excel `.xlsx` (`internal/export`) — Hoàn thành (chờ push CI)
+* **Bước 7.1 (Hoàn thành):**
+  * Tạo `internal/export/xlsx.go`: `WriteXLSX(w io.Writer, tasks []model.Task)` xuất đủ 5 file chuẩn OOXML bằng `archive/zip`, 8 cột tiếng Anh (`A1`..`H1`), ô `inlineStr` có `xml:space="preserve"` khi có khoảng trắng đầu/cuối, `SanitizeXML10` lọc bỏ ký tự điều khiển XML 1.0 trước khi gọi `xml.EscapeText`, kiểm tra lỗi `zip.Writer.Close()`, và `NewHTTPHandler` gắn tên tệp `tasks_YYYYMMDD_HHMMSS.xlsx` theo giờ Việt Nam.
+  * Tạo `internal/export/xlsx_test.go`: đọc lại bằng `zip.NewReader` & `xml.Unmarshal` xác minh đủ 5 file, tiếng Việt có dấu, `&`/`<`/`>`, ký tự điều khiển và lỗi `io.Writer`.
+  * Gắn mặc định `export.NewHTTPHandler(nil)` vào route `GET /tasks/export` trong `internal/web/server.go` và thêm test end-to-end `TestWeb_DefaultXLSXExportEndToEnd`.
+* **GitHub Checkpoint:** Commit + push nhánh `feat/export`, mở PR → `main`, xác nhận CI xanh và merge trước khi sang Phần 8.
