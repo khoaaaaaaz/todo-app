@@ -1,15 +1,20 @@
 {{define "content"}}
-<div class="page-header">
+<div class="card confirm-card">
+  <span class="confirm-icon" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+  </span>
   <h1>Xác nhận xóa công việc</h1>
-</div>
+  <p>Bạn có chắc chắn muốn xóa công việc này?</p>
 
-<div class="card">
-  <p>Bạn có chắc chắn muốn xóa công việc <strong class="mono">{{.Task.ID}}</strong> — <strong>{{.Task.Summary}}</strong>?</p>
+  <div class="confirm-target">
+    <strong class="mono">{{.Task.ID}}</strong> — <strong>{{.Task.Summary}}</strong>
+  </div>
+
   <p class="muted">Thao tác này không thể hoàn tác và mã ID sẽ không được cấp lại.</p>
 
   <form method="post" action="/tasks/{{.Task.ID}}/delete" class="actions">
-    <button type="submit" class="btn btn-danger">Xác nhận xóa</button>
     <a class="btn" href="/tasks/{{.Task.ID}}">Hủy</a>
+    <button type="submit" class="btn btn-danger">Xác nhận xóa</button>
   </form>
 </div>
 {{end}}

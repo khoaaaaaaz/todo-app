@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"todo-app/internal/model"
 )
@@ -84,6 +85,7 @@ type templateRenderer struct {
 func newTemplateRenderer(logger *slog.Logger) (*templateRenderer, error) {
 	funcs := template.FuncMap{
 		"truncateRunes":  truncateRunes,
+		"initial":        initial,
 		"statusClass":    statusClass,
 		"canAdd":         model.CanAdd,
 		"canModify":      model.CanModify,
@@ -137,6 +139,14 @@ func truncateRunes(s string, max int) string {
 		return s
 	}
 	return string(runes[:max]) + "…"
+}
+
+// initial trả về ký tự (rune) đầu tiên của chuỗi để hiển thị avatar; chuỗi rỗng trả "?".
+func initial(s string) string {
+	for _, r := range strings.TrimSpace(s) {
+		return string(r)
+	}
+	return "?"
 }
 
 func statusClass(st model.Status) string {

@@ -41,6 +41,24 @@ func TestTruncateRunes_VietnameseSafe(t *testing.T) {
 	}
 }
 
+func TestInitial_VietnameseAndEmpty(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{in: "khoa", want: "k"},
+		{in: "  admin  ", want: "a"},
+		{in: "Đức", want: "Đ"},
+		{in: "", want: "?"},
+		{in: "   ", want: "?"},
+	}
+	for _, tc := range tests {
+		if got := initial(tc.in); got != tc.want {
+			t.Errorf("initial(%q) = %q; mong muốn %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 	tr, err := newTemplateRenderer(nil)
 	if err != nil {
@@ -109,6 +127,17 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 				t.Fatalf("render(%s) status = %d; mong muốn 200; body = %s", tc.page, rec.Code, rec.Body.String())
 			}
 			body := rec.Body.String()
+			if !utf8.ValidString(body) {
+				t.Errorf("template %s chứa UTF-8 không hợp lệ", tc.page)
+			}
+			for _, bad := range []string{"Quáº£n", "Ã¡", "â€”", "Ä á»•i", "Ä Äƒng"} {
+				if strings.Contains(body, bad) {
+					t.Errorf("template %s bị lỗi font/encoding mojibake (%q)", tc.page, bad)
+				}
+			}
+			if !strings.Contains(body, "— Quản lý công việc") {
+				t.Errorf("template %s thiếu tiêu đề UTF-8 chuẩn '— Quản lý công việc'", tc.page)
+			}
 			if strings.Contains(body, xssPayload) {
 				t.Errorf("template %s không escape XSS payload: %s", tc.page, body)
 			}

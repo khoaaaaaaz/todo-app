@@ -463,6 +463,17 @@ func TestWeb_ChangePasswordAndExportHook(t *testing.T) {
 func TestWeb_DefaultXLSXExportEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	env := setupTestWebEnv(t, nil) // dùng mặc định export.NewHTTPHandler
+	adminCookie := loginViaHTTP(t, env.server, "boss", "BossPass123")
+
+	// Khi chưa có công việc nào: nút Xuất Excel bị disable và GET /tasks/export trả 400 (không tải file rỗng)
+	recEmptyList := doGet(env.server, "/tasks", adminCookie)
+	if !strings.Contains(recEmptyList.Body.String(), `disabled title="Chưa có công việc để xuất"`) {
+		t.Errorf("nút Xuất Excel phải bị vô hiệu hóa khi danh sách rỗng")
+	}
+	recEmptyExport := doGet(env.server, "/tasks/export", adminCookie)
+	if recEmptyExport.Code != http.StatusBadRequest {
+		t.Errorf("GET /tasks/export khi 0 công việc status = %d; mong muốn 400", recEmptyExport.Code)
+	}
 
 	if _, err := env.taskSvc.Add(ctx, env.admin, model.Task{
 		Date:    "2026-12-30",
@@ -472,7 +483,6 @@ func TestWeb_DefaultXLSXExportEndToEnd(t *testing.T) {
 		t.Fatalf("Add() lỗi = %v", err)
 	}
 
-	adminCookie := loginViaHTTP(t, env.server, "boss", "BossPass123")
 	rec := doGet(env.server, "/tasks/export?module=qu%E1%BA%A3n+l%C3%BD", adminCookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /tasks/export status = %d; mong muốn 200", rec.Code)
