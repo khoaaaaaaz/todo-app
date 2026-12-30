@@ -39,10 +39,10 @@ body {
   margin: 0;
   min-height: 100vh;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-size: 15px;
+  font-size: 16px;
   background: var(--bg);
   color: var(--text);
-  line-height: 1.55;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -63,7 +63,7 @@ h3 {
 }
 
 h2 {
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   margin: 0 0 1rem;
 }
 
@@ -94,7 +94,7 @@ h2 {
   align-items: center;
   gap: 0.6rem;
   font-weight: 700;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   color: var(--text);
   letter-spacing: -0.01em;
 }
@@ -127,10 +127,10 @@ h2 {
 }
 
 .nav-link {
-  padding: 0.45rem 0.8rem;
+  padding: 0.5rem 0.85rem;
   border-radius: var(--radius-sm);
   color: var(--text-2);
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   font-weight: 500;
 }
 
@@ -155,9 +155,9 @@ h2 {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.875rem;
+  font-size: 0.92rem;
   color: var(--text-2);
-  padding: 0.2rem 0.75rem 0.2rem 0.2rem;
+  padding: 0.25rem 0.8rem 0.25rem 0.25rem;
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -167,18 +167,18 @@ h2 {
 .avatar {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: var(--primary-soft);
   color: var(--primary);
   font-weight: 700;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   text-transform: uppercase;
 }
 
 .role-tag {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -244,7 +244,7 @@ h2 {
 
 .page-header h1 {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: 1.75rem;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -252,7 +252,7 @@ h2 {
 .page-subtitle {
   margin: 0.35rem 0 0;
   color: var(--muted);
-  font-size: 0.92rem;
+  font-size: 0.98rem;
 }
 
 .back-link {
@@ -260,7 +260,7 @@ h2 {
   align-items: center;
   gap: 0.3rem;
   margin-bottom: 0.5rem;
-  font-size: 0.875rem;
+  font-size: 0.92rem;
   font-weight: 500;
   color: var(--muted);
 }
@@ -285,9 +285,9 @@ h2 {
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-2);
-  padding: 0.55rem 1rem;
+  padding: 0.6rem 1.05rem;
   border-radius: var(--radius-sm);
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   font-weight: 600;
   font-family: inherit;
   line-height: 1.2;
@@ -360,13 +360,13 @@ h2 {
 }
 
 .btn-sm {
-  padding: 0.35rem 0.7rem;
-  font-size: 0.82rem;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.875rem;
 }
 
 .btn-block {
   width: 100%;
-  height: 42px;
+  height: 44px;
   padding: 0 1rem;
 }
 
@@ -378,7 +378,7 @@ h2 {
   padding: 0.85rem 1rem;
   border-radius: var(--radius-sm);
   margin-bottom: 1.25rem;
-  font-size: 0.92rem;
+  font-size: 0.96rem;
   border: 1px solid transparent;
 }
 
@@ -409,6 +409,39 @@ h2 {
   background: #f0fdf4;
   border-color: #bbf7d0;
   color: #166534;
+  overflow: hidden;
+  max-height: 120px;
+  animation: flashFadeOut 0.45s ease 3.5s forwards;
+}
+
+.alert-success:hover {
+  animation-play-state: paused;
+}
+
+@keyframes flashFadeOut {
+  0% {
+    opacity: 1;
+    max-height: 120px;
+    margin-bottom: 1.25rem;
+    padding-top: 0.85rem;
+    padding-bottom: 0.85rem;
+  }
+  70% {
+    opacity: 0;
+    max-height: 120px;
+    margin-bottom: 1.25rem;
+    padding-top: 0.85rem;
+    padding-bottom: 0.85rem;
+  }
+  100% {
+    opacity: 0;
+    max-height: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-width: 0;
+    pointer-events: none;
+  }
 }
 
 .alert-success::before {
@@ -430,7 +463,7 @@ h2 {
 
 .form-group label {
   display: block;
-  font-size: 0.85rem;
+  font-size: 0.92rem;
   font-weight: 600;
   color: var(--text-2);
   margin-bottom: 0.4rem;
@@ -444,7 +477,7 @@ h2 {
 .form-hint {
   display: block;
   margin-top: 0.35rem;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 
@@ -460,11 +493,11 @@ select,
 textarea {
   display: block;
   width: 100%;
-  height: 42px;
-  padding: 0.5rem 0.75rem;
+  height: 44px;
+  padding: 0.5rem 0.8rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  font-size: 0.92rem;
+  font-size: 0.98rem;
   font-family: inherit;
   color: var(--text);
   background: #ffffff;
@@ -516,7 +549,7 @@ textarea {
 }
 
 .filter-form .filter-actions .btn {
-  height: 42px;
+  height: 44px;
 }
 
 /* ---------- Bảng ---------- */
@@ -527,13 +560,13 @@ textarea {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
 }
 
 th,
 td {
   text-align: left;
-  padding: 0.8rem 1rem;
+  padding: 0.85rem 1rem;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -541,7 +574,7 @@ td {
 th {
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.82rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -588,7 +621,7 @@ td.cell-actions .actions {
 
 .mono {
   font-family: ui-monospace, "Cascadia Code", SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.85em;
+  font-size: 0.9em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -602,9 +635,9 @@ td.cell-actions .actions {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.2rem 0.6rem;
+  padding: 0.25rem 0.65rem;
   border-radius: 999px;
-  font-size: 0.76rem;
+  font-size: 0.82rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -638,7 +671,7 @@ td.cell-actions .actions {
 
 .detail-summary {
   margin: 0 0 1rem;
-  font-size: 1.25rem;
+  font-size: 1.35rem;
   font-weight: 700;
   word-break: break-word;
 }
@@ -653,7 +686,7 @@ td.cell-actions .actions {
 .section-label {
   display: block;
   margin-bottom: 0.4rem;
-  font-size: 0.75rem;
+  font-size: 0.82rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -668,7 +701,7 @@ td.cell-actions .actions {
 }
 
 .detail-list dt {
-  font-size: 0.85rem;
+  font-size: 0.92rem;
   color: var(--muted);
 }
 
@@ -829,22 +862,22 @@ td.cell-actions .actions {
 .inline-form select {
   width: auto;
   min-width: 120px;
-  height: 34px;
-  padding: 0.3rem 0.55rem;
-  font-size: 0.85rem;
+  height: 38px;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.9rem;
 }
 
 .inline-form input[type="password"] {
-  min-width: 170px;
+  min-width: 180px;
 }
 
 .inline-form .btn-sm {
-  height: 34px;
+  height: 38px;
 }
 
 .muted {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: 0.92rem;
 }
 
 /* ---------- Responsive ---------- */
@@ -864,7 +897,7 @@ td.cell-actions .actions {
 
 @media (max-width: 640px) {
   body {
-    font-size: 14px;
+    font-size: 15px;
   }
 
   .topbar-inner {

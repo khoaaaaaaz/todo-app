@@ -230,7 +230,7 @@ func TestSQLiteStorage_ListOrderAndVietnameseFilter(t *testing.T) {
 
 	seed := []model.Task{
 		{Date: "2026-12-28", Module: "Quản Lý Tài Khoản", Summary: "Việc A", Status: model.StatusNew, UpdatedDate: "2026-12-28", CreatedBy: "khoa"},
-		{Date: "2026-12-30", Module: "Báo Cáo Excel", Summary: "Việc B", Status: model.StatusDone, UpdatedDate: "2026-12-30", CreatedBy: "khoa"},
+		{Date: "2026-12-30", Module: "kế toán tổng hợp", Summary: "Việc B", Status: model.StatusDone, UpdatedDate: "2026-12-30", CreatedBy: "khoa"},
 		{Date: "2026-12-30", Module: "Hệ thống Quản lý Auth", Summary: "Việc C", Status: model.StatusInProgress, UpdatedDate: "2026-12-30", CreatedBy: "lan"},
 	}
 
@@ -256,7 +256,20 @@ func TestSQLiteStorage_ListOrderAndVietnameseFilter(t *testing.T) {
 		t.Errorf("thứ tự ID không giảm dần: %q, %q, %q", all[0].ID, all[1].ID, all[2].ID)
 	}
 
-	// 2. Lọc chuỗi con tiếng Việt có dấu không phân biệt hoa thường
+	// 2. Lọc riêng từng tiêu chí (LOC-01) và chuỗi con tiếng Việt có dấu (LOC-03)
+	byDate, err := store.List(ctx, model.Filter{Date: "2026-12-28"})
+	if err != nil || len(byDate) != 1 || byDate[0].ID != ids[0] {
+		t.Errorf("lọc riêng Date không đúng: (%+v, %v)", byDate, err)
+	}
+	byStatus, err := store.List(ctx, model.Filter{Status: model.StatusDone})
+	if err != nil || len(byStatus) != 1 || byStatus[0].ID != ids[1] {
+		t.Errorf("lọc riêng Status không đúng: (%+v, %v)", byStatus, err)
+	}
+	byKe, err := store.List(ctx, model.Filter{Module: "KẾ"})
+	if err != nil || len(byKe) != 1 || byKe[0].ID != ids[1] {
+		t.Errorf("lọc Module='KẾ' với 'kế toán tổng hợp' không đúng: (%+v, %v)", byKe, err)
+	}
+
 	vnFiltered, err := store.List(ctx, model.Filter{Module: "quản lý"})
 	if err != nil {
 		t.Fatalf("List(Module='quản lý') lỗi = %v", err)
@@ -278,8 +291,64 @@ func TestSQLiteStorage_ListOrderAndVietnameseFilter(t *testing.T) {
 		t.Errorf("lọc kết hợp AND không đúng: %+v", combined)
 	}
 
-	// 4. Bộ lọc sai định dạng -> trả ErrInvalidInput
+	// 4. SQL Injection trong bộ lọc Module không gây lỗi và không lộ thêm dữ liệu (WEB-03)
+	sqli, err := store.List(ctx, model.Filter{Module: "' OR 1=1 --"})
+	if err != nil {
+		t.Fatalf("List(SQLi payload) không được trả lỗi: %v", err)
+	}
+	if len(sqli) != 0 {
+		t.Errorf("List(SQLi payload) = %d việc; mong muốn 0", len(sqli))
+	}
+
+	// 5. Bộ lọc sai định dạng -> trả ErrInvalidInput
 	if _, err := store.List(ctx, model.Filter{Date: "30/12/2026"}); !errors.Is(err, model.ErrInvalidInput) {
 		t.Errorf("List() ngày sai định dạng lỗi = %v; mong muốn %v", err, model.ErrInvalidInput)
+	}
+}
+
+func TestSQLiteStorage_ConcurrentAddSameDay(t *testing.T) {
+	ctx := context.Background()
+	store, _, _ := openTestStorage(t)
+
+	const total = 20
+	errCh := make(chan error, total)
+	idCh := make(chan string, total)
+
+	for range total {
+		go func() {
+			created, err := store.Add(ctx, model.Task{
+				Date:        "2026-12-30",
+				Summary:     "Thêm đồng thời",
+				Status:      model.StatusNew,
+				UpdatedDate: "2026-12-30",
+				CreatedBy:   "khoa",
+			})
+			if err != nil {
+				errCh <- err
+				return
+			}
+			idCh <- created.ID
+		}()
+	}
+
+	seen := make(map[string]bool, total)
+	for range total {
+		select {
+		case err := <-errCh:
+			t.Fatalf("Add() đồng thời gặp lỗi: %v", err)
+		case id := <-idCh:
+			if seen[id] {
+				t.Fatalf("phát hiện ID bị trùng khi thêm đồng thời: %q", id)
+			}
+			seen[id] = true
+		}
+	}
+
+	listed, err := store.List(ctx, model.Filter{Date: "2026-12-30"})
+	if err != nil {
+		t.Fatalf("List() sau thêm đồng thời lỗi = %v", err)
+	}
+	if len(listed) != total {
+		t.Errorf("số bản ghi lưu được = %d; mong muốn đủ %d", len(listed), total)
 	}
 }

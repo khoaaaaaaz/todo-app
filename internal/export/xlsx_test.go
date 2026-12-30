@@ -168,6 +168,41 @@ func TestWriteXLSX_WriterErrorPropagated(t *testing.T) {
 	}
 }
 
+func TestWriteXLSX_EmptyListHeaderOnly(t *testing.T) {
+	var buf bytes.Buffer
+	if err := WriteXLSX(&buf, nil); err != nil {
+		t.Fatalf("WriteXLSX(nil) lỗi = %v", err)
+	}
+
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatalf("zip.NewReader() lỗi = %v", err)
+	}
+	if len(zr.File) != 5 {
+		t.Fatalf("số file trong .xlsx rỗng = %d; mong muốn 5", len(zr.File))
+	}
+
+	for _, f := range zr.File {
+		if f.Name != "xl/worksheets/sheet1.xml" {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatalf("mở sheet1.xml lỗi = %v", err)
+		}
+		raw, _ := io.ReadAll(rc)
+		_ = rc.Close()
+
+		var ws parsedWorksheet
+		if err := xml.Unmarshal(raw, &ws); err != nil {
+			t.Fatalf("parse sheet1.xml lỗi = %v", err)
+		}
+		if len(ws.Rows) != 1 || len(ws.Rows[0].Cells) != 8 {
+			t.Errorf("sheet rỗng phải có đúng 1 dòng tiêu đề 8 cột, nhận %d dòng", len(ws.Rows))
+		}
+	}
+}
+
 func TestNewHTTPHandler_HeadersAndVietnamFilename(t *testing.T) {
 	// 2026-12-30 18:05:09 UTC -> 2026-12-31 01:05:09 giờ Việt Nam (UTC+7)
 	fixedNow := func() time.Time {

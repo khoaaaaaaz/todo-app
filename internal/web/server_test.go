@@ -144,13 +144,21 @@ func TestWeb_StaticCSSAndUnauthenticatedRedirect(t *testing.T) {
 func TestWeb_LoginLogoutAndInvalidCredentials(t *testing.T) {
 	env := setupTestWebEnv(t, nil)
 
-	// Sai mật khẩu -> 401
-	recBad := doFormPost(env.server, "/login", url.Values{
+	// AUTH-03: sai mật khẩu và sai username phải trả cùng mã 401 và cùng thông báo (không lộ tài khoản tồn tại)
+	recBadPass := doFormPost(env.server, "/login", url.Values{
 		"username": {"boss"},
 		"password": {"WrongPassword"},
 	}, nil)
-	if recBad.Code != http.StatusUnauthorized {
-		t.Errorf("POST /login sai MK status = %d; mong muốn 401", recBad.Code)
+	recBadUser := doFormPost(env.server, "/login", url.Values{
+		"username": {"khong_ton_tai"},
+		"password": {"WrongPassword"},
+	}, nil)
+	if recBadPass.Code != http.StatusUnauthorized || recBadUser.Code != http.StatusUnauthorized {
+		t.Errorf("status sai MK/sai user = (%d, %d); mong muốn cùng 401", recBadPass.Code, recBadUser.Code)
+	}
+	if !strings.Contains(recBadPass.Body.String(), auth.ErrInvalidCredentials.Error()) ||
+		!strings.Contains(recBadUser.Body.String(), auth.ErrInvalidCredentials.Error()) {
+		t.Errorf("sai MK và sai username phải hiển thị cùng thông báo %q", auth.ErrInvalidCredentials.Error())
 	}
 
 	// Đúng mật khẩu -> 303 + set cookie
@@ -272,6 +280,11 @@ func TestWeb_TaskCRUD_PRG303_Conflict409_AndNotFound404(t *testing.T) {
 	if recConflict.Code != http.StatusConflict {
 		t.Errorf("POST /tasks/.../edit với version cũ status = %d; mong muốn 409 Conflict", recConflict.Code)
 	}
+	// Xác nhận bản ghi không bị ghi đè sau khi trả 409 (TASK-11)
+	afterConflict := doGet(env.server, "/tasks/2026.12.30.001", cookie)
+	if !strings.Contains(afterConflict.Body.String(), "Đã cập nhật lần 1") || strings.Contains(afterConflict.Body.String(), "Người khác ghi đè") {
+		t.Errorf("dữ liệu bị ghi đè sau 409 Conflict")
+	}
 
 	// 7. Xác nhận xóa & POST xóa -> PRG 303 -> sau đó GET báo 404
 	if rec := doGet(env.server, "/tasks/2026.12.30.001/delete", cookie); rec.Code != http.StatusOK {
@@ -305,7 +318,30 @@ func TestWeb_ThreeRolesAdminManagementAndCSRF(t *testing.T) {
 	lanCookie := loginViaHTTP(t, env.server, "lan", "LanPass123")
 	viewerCookie := loginViaHTTP(t, env.server, "xem", "XemPass123")
 
-	// khoa (member) thêm việc mới -> 303
+	// khoa (member) thêm, sửa, xóa việc của chính mình (ROLE-03)
+	recAddOwn := doFormPost(env.server, "/tasks", url.Values{
+		"date":    {"2026-12-30"},
+		"summary": {"Việc riêng của khoa"},
+		"status":  {"New"},
+	}, khoaCookie)
+	if recAddOwn.Code != http.StatusSeeOther {
+		t.Fatalf("member thêm việc 1 status = %d; mong muốn 303", recAddOwn.Code)
+	}
+	recEditOwn := doFormPost(env.server, "/tasks/2026.12.30.001/edit", url.Values{
+		"version": {"1"},
+		"date":    {"2026-12-30"},
+		"summary": {"Khoa tự sửa việc của mình"},
+		"status":  {"In Progress"},
+	}, khoaCookie)
+	if recEditOwn.Code != http.StatusSeeOther {
+		t.Fatalf("member tự sửa việc mình tạo status = %d; mong muốn 303", recEditOwn.Code)
+	}
+	recDelOwn := doFormPost(env.server, "/tasks/2026.12.30.001/delete", nil, khoaCookie)
+	if recDelOwn.Code != http.StatusSeeOther {
+		t.Fatalf("member tự xóa việc mình tạo status = %d; mong muốn 303", recDelOwn.Code)
+	}
+
+	// khoa thêm việc thứ 2 (.002) để test phân quyền viewer, member khác và admin
 	recAdd := doFormPost(env.server, "/tasks", url.Values{
 		"date":    {"2026-12-30"},
 		"summary": {"Việc của khoa"},
@@ -315,11 +351,11 @@ func TestWeb_ThreeRolesAdminManagementAndCSRF(t *testing.T) {
 		t.Fatalf("member thêm việc status = %d; mong muốn 303", recAdd.Code)
 	}
 
-	// viewer xem danh sách & chi tiết được (200), nhưng mọi thao tác thêm/sửa/xóa/quản lý user đều bị chặn 403
+	// viewer xem danh sách & chi tiết được (200), nhưng mọi thao tác thêm/sửa/xóa/quản lý user đều bị chặn 403 (ROLE-02)
 	if rec := doGet(env.server, "/tasks", viewerCookie); rec.Code != http.StatusOK {
 		t.Errorf("viewer GET /tasks = %d; mong muốn 200", rec.Code)
 	}
-	if rec := doGet(env.server, "/tasks/2026.12.30.001", viewerCookie); rec.Code != http.StatusOK {
+	if rec := doGet(env.server, "/tasks/2026.12.30.002", viewerCookie); rec.Code != http.StatusOK {
 		t.Errorf("viewer GET /tasks/{id} = %d; mong muốn 200", rec.Code)
 	}
 	for _, tc := range []struct {
@@ -328,10 +364,10 @@ func TestWeb_ThreeRolesAdminManagementAndCSRF(t *testing.T) {
 	}{
 		{"viewer GET /tasks/new", doGet(env.server, "/tasks/new", viewerCookie)},
 		{"viewer POST /tasks", doFormPost(env.server, "/tasks", url.Values{"summary": {"X"}}, viewerCookie)},
-		{"viewer GET /tasks/{id}/edit", doGet(env.server, "/tasks/2026.12.30.001/edit", viewerCookie)},
-		{"viewer POST /tasks/{id}/edit", doFormPost(env.server, "/tasks/2026.12.30.001/edit", url.Values{"version": {"1"}, "date": {"2026-12-30"}, "summary": {"X"}, "status": {"New"}}, viewerCookie)},
-		{"viewer GET /tasks/{id}/delete", doGet(env.server, "/tasks/2026.12.30.001/delete", viewerCookie)},
-		{"viewer POST /tasks/{id}/delete", doFormPost(env.server, "/tasks/2026.12.30.001/delete", nil, viewerCookie)},
+		{"viewer GET /tasks/{id}/edit", doGet(env.server, "/tasks/2026.12.30.002/edit", viewerCookie)},
+		{"viewer POST /tasks/{id}/edit", doFormPost(env.server, "/tasks/2026.12.30.002/edit", url.Values{"version": {"1"}, "date": {"2026-12-30"}, "summary": {"X"}, "status": {"New"}}, viewerCookie)},
+		{"viewer GET /tasks/{id}/delete", doGet(env.server, "/tasks/2026.12.30.002/delete", viewerCookie)},
+		{"viewer POST /tasks/{id}/delete", doFormPost(env.server, "/tasks/2026.12.30.002/delete", nil, viewerCookie)},
 		{"viewer GET /admin/users", doGet(env.server, "/admin/users", viewerCookie)},
 	} {
 		if tc.rec.Code != http.StatusForbidden {
@@ -339,19 +375,27 @@ func TestWeb_ThreeRolesAdminManagementAndCSRF(t *testing.T) {
 		}
 	}
 
-	// lan (member khác) không được sửa/xóa việc của khoa và không được vào trang admin
-	if rec := doGet(env.server, "/tasks/2026.12.30.001/edit", lanCookie); rec.Code != http.StatusForbidden {
+	// lan (member khác) không được sửa/xóa việc của khoa và không được vào trang admin (ROLE-04)
+	if rec := doGet(env.server, "/tasks/2026.12.30.002/edit", lanCookie); rec.Code != http.StatusForbidden {
 		t.Errorf("member khác GET edit status = %d; mong muốn 403", rec.Code)
 	}
-	if rec := doFormPost(env.server, "/tasks/2026.12.30.001/delete", nil, lanCookie); rec.Code != http.StatusForbidden {
+	if rec := doFormPost(env.server, "/tasks/2026.12.30.002/edit", url.Values{"version": {"1"}, "date": {"2026-12-30"}, "summary": {"Lan sửa trộm"}, "status": {"Done"}}, lanCookie); rec.Code != http.StatusForbidden {
+		t.Errorf("member khác POST edit status = %d; mong muốn 403", rec.Code)
+	}
+	if rec := doFormPost(env.server, "/tasks/2026.12.30.002/delete", nil, lanCookie); rec.Code != http.StatusForbidden {
 		t.Errorf("member khác POST delete status = %d; mong muốn 403", rec.Code)
 	}
 	if rec := doGet(env.server, "/admin/users", lanCookie); rec.Code != http.StatusForbidden {
 		t.Errorf("member GET /admin/users status = %d; mong muốn 403", rec.Code)
 	}
+	// Xác nhận dữ liệu không bị thay đổi sau các request 403 của viewer & lan
+	recCheckIntact := doGet(env.server, "/tasks/2026.12.30.002", khoaCookie)
+	if recCheckIntact.Code != http.StatusOK || !strings.Contains(recCheckIntact.Body.String(), "Việc của khoa") {
+		t.Errorf("dữ liệu việc .002 bị thay đổi dù các yêu cầu trái phép đã trả 403")
+	}
 
-	// admin sửa được việc của khoa -> PRG 303
-	recAdminEdit := doFormPost(env.server, "/tasks/2026.12.30.001/edit", url.Values{
+	// admin sửa và xóa được việc của người khác (ROLE-05)
+	recAdminEdit := doFormPost(env.server, "/tasks/2026.12.30.002/edit", url.Values{
 		"version": {"1"},
 		"date":    {"2026-12-30"},
 		"summary": {"Admin sửa hộ khoa"},
@@ -359,6 +403,26 @@ func TestWeb_ThreeRolesAdminManagementAndCSRF(t *testing.T) {
 	}, adminCookie)
 	if recAdminEdit.Code != http.StatusSeeOther {
 		t.Errorf("admin sửa việc người khác status = %d; mong muốn 303", recAdminEdit.Code)
+	}
+
+	// CSRF: POST chéo nguồn dù có cookie admin hợp lệ vẫn phải bị chặn 403 (WEB-01)
+	csrfReq := httptest.NewRequest(http.MethodPost, "http://example.com/tasks/2026.12.30.002/delete", nil)
+	csrfReq.Header.Set("Sec-Fetch-Site", "cross-site")
+	csrfReq.Header.Set("Origin", "https://evil.example")
+	csrfReq.AddCookie(adminCookie)
+	recCSRF := httptest.NewRecorder()
+	env.server.ServeHTTP(recCSRF, csrfReq)
+	if recCSRF.Code != http.StatusForbidden {
+		t.Errorf("CSRF cross-site POST status = %d; mong muốn 403", recCSRF.Code)
+	}
+
+	// Admin xóa việc của khoa hợp lệ (cùng nguồn) -> 303 rồi 404
+	recAdminDel := doFormPost(env.server, "/tasks/2026.12.30.002/delete", nil, adminCookie)
+	if recAdminDel.Code != http.StatusSeeOther {
+		t.Errorf("admin xóa việc người khác status = %d; mong muốn 303", recAdminDel.Code)
+	}
+	if rec := doGet(env.server, "/tasks/2026.12.30.002", adminCookie); rec.Code != http.StatusNotFound {
+		t.Errorf("việc sau khi admin xóa phải trả 404, nhận %d", rec.Code)
 	}
 
 	// Admin quản lý người dùng: xem danh sách, tạo user, đổi quyền, khóa/mở, đặt lại mật khẩu, chặn khóa admin cuối
@@ -384,17 +448,6 @@ func TestWeb_ThreeRolesAdminManagementAndCSRF(t *testing.T) {
 	// Chặn khóa admin cuối cùng -> 409 Conflict
 	if rec := doFormPost(env.server, "/admin/users/boss/status", url.Values{"disabled": {"true"}}, adminCookie); rec.Code != http.StatusConflict {
 		t.Errorf("admin tự khóa admin cuối cùng status = %d; mong muốn 409", rec.Code)
-	}
-
-	// CSRF: POST chéo nguồn dù có cookie admin hợp lệ vẫn phải bị chặn 403
-	csrfReq := httptest.NewRequest(http.MethodPost, "http://example.com/tasks/2026.12.30.001/delete", nil)
-	csrfReq.Header.Set("Sec-Fetch-Site", "cross-site")
-	csrfReq.Header.Set("Origin", "https://evil.example")
-	csrfReq.AddCookie(adminCookie)
-	recCSRF := httptest.NewRecorder()
-	env.server.ServeHTTP(recCSRF, csrfReq)
-	if recCSRF.Code != http.StatusForbidden {
-		t.Errorf("CSRF cross-site POST status = %d; mong muốn 403", recCSRF.Code)
 	}
 }
 
@@ -497,5 +550,57 @@ func TestWeb_DefaultXLSXExportEndToEnd(t *testing.T) {
 	}
 	if len(zr.File) != 5 {
 		t.Errorf("số file trong .xlsx = %d; mong muốn 5", len(zr.File))
+	}
+
+	// WEB-03: chuỗi SQLi trong bộ lọc Module trên HTTP không lỗi và không lộ task
+	recSQLi := doGet(env.server, "/tasks?module="+url.QueryEscape("' OR 1=1 --"), adminCookie)
+	if recSQLi.Code != http.StatusOK || strings.Contains(recSQLi.Body.String(), "Xuất báo cáo cuối năm") {
+		t.Errorf("GET /tasks với payload SQLi status=%d không nên hiển thị dữ liệu không khớp", recSQLi.Code)
+	}
+}
+
+func TestWeb_LoginRateLimitIgnoresSpoofedXFF(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "xff.db")
+	db, err := storage.OpenDB(ctx, config.Config{DBPath: dbPath})
+	if err != nil {
+		t.Fatalf("OpenDB() lỗi = %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	authSvc := auth.NewService(db, auth.Options{
+		Limiter: auth.NewLoginLimiter(auth.LimiterConfig{
+			IPMaxAttempts:   2,
+			IPWindow:        1 * time.Minute,
+			UserMaxFailures: 10,
+		}),
+	})
+	srv, err := NewServer(Options{
+		TaskService: service.NewTaskService(storage.NewSQLiteStorage(db), nil, nil),
+		AuthService: authSvc,
+		TrustProxy:  true,
+	})
+	if err != nil {
+		t.Fatalf("NewServer() lỗi = %v", err)
+	}
+
+	// AUTH-08: kẻ tấn công đổi IP giả ở đầu X-Forwarded-For mỗi lần, nhưng proxy gắn IP thật ở cuối -> lần thứ 3 phải nhận 429
+	const realClientIP = "203.0.113.55"
+	for i, spoofed := range []string{"1.1.1.1", "2.2.2.2", "3.3.3.3"} {
+		form := url.Values{"username": {"nobody"}, "password": {"wrongpass"}}
+		req := httptest.NewRequest(http.MethodPost, "http://example.com/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Origin", "http://example.com")
+		req.Header.Set("X-Forwarded-For", spoofed+", "+realClientIP)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+
+		if i < 2 && rec.Code != http.StatusUnauthorized {
+			t.Fatalf("lần %d status = %d; mong muốn 401", i+1, rec.Code)
+		}
+		if i == 2 && rec.Code != http.StatusTooManyRequests {
+			t.Errorf("lần thứ 3 dù đổi X-Forwarded-For giả vẫn phải bị chặn 429, nhận %d", rec.Code)
+		}
 	}
 }

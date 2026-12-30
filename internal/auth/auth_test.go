@@ -390,12 +390,20 @@ func TestAuth_AdminOnlyManagementAndListUsers(t *testing.T) {
 	if _, err := svc.CreateUser(ctx, admin, "an_user", "Pass1234", model.RoleViewer); err != nil {
 		t.Fatalf("CreateUser() lỗi = %v", err)
 	}
+	// ROLE-09: tạo 'Khoa' khi đã có 'khoa' phải báo ErrUserExists
+	if _, err := svc.CreateUser(ctx, admin, "khoa", "Pass1234", model.RoleMember); err != nil {
+		t.Fatalf("CreateUser(khoa) lỗi = %v", err)
+	}
+	if _, err := svc.CreateUser(ctx, admin, "Khoa", "Pass1234", model.RoleMember); !errors.Is(err, ErrUserExists) {
+		t.Errorf("CreateUser('Khoa') khi đã có 'khoa' lỗi = %v; mong muốn %v", err, ErrUserExists)
+	}
+
 	users, err := svc.ListUsers(ctx, admin)
 	if err != nil {
 		t.Fatalf("ListUsers() lỗi = %v", err)
 	}
-	if len(users) != 2 || users[0].Username != "an_user" || users[1].Username != "boss" {
-		t.Errorf("ListUsers() = %+v; mong muốn [an_user, boss]", users)
+	if len(users) != 3 || users[0].Username != "an_user" || users[1].Username != "boss" || users[2].Username != "khoa" {
+		t.Errorf("ListUsers() = %+v; mong muốn [an_user, boss, khoa]", users)
 	}
 
 	// Dọn phiên hết hạn trực tiếp

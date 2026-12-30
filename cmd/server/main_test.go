@@ -140,6 +140,13 @@ func TestMaxBodyBytesMiddleware_RealWebRouteReturns413(t *testing.T) {
 	if recLarge.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("POST /login vượt quá giới hạn body status = %d; mong muốn 413", recLarge.Code)
 	}
+
+	// WEB-04: sau khi từ chối request quá lớn, server vẫn phục vụ các request bình thường
+	recAfter := httptest.NewRecorder()
+	root.ServeHTTP(recAfter, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if recAfter.Code != http.StatusOK {
+		t.Errorf("GET /healthz sau request 413 status = %d; mong muốn 200", recAfter.Code)
+	}
 }
 
 func TestNewHTTPServer_HasAllTimeouts(t *testing.T) {

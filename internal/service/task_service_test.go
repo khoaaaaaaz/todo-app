@@ -159,6 +159,47 @@ func TestTaskService_AddDefaultsAndVietnamTimezone(t *testing.T) {
 	}
 }
 
+func TestTaskService_UpdateDateKeepsIDAndUpdatesUpdatedDate(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStorage()
+
+	// Ngày tạo: 2026-12-30 00:30 giờ Việt Nam (17:30 UTC ngày 29/12) -> kiểm tra luôn TASK-03
+	currentNow := time.Date(2026, 12, 29, 17, 30, 0, 0, time.UTC)
+	svc := NewTaskService(store, func() time.Time { return currentNow }, nil)
+
+	member := model.User{Username: "khoa", Role: model.RoleMember}
+	created, err := svc.Add(ctx, member, model.Task{Summary: "Công việc đầu ngày VN"})
+	if err != nil {
+		t.Fatalf("Add() lỗi = %v", err)
+	}
+	if created.Date != "2026-12-30" || created.ID != "2026.12.30.001" || created.UpdatedDate != "2026-12-30" {
+		t.Fatalf("Add() lúc 00:30 VN không đúng ngày VN: %+v", created)
+	}
+
+	// Sang ngày 2027-01-02 giờ VN: sửa Date của việc -> ID giữ nguyên, UpdatedDate đổi sang 2027-01-02 (TASK-06)
+	currentNow = time.Date(2027, 1, 1, 18, 0, 0, 0, time.UTC)
+	upd := created
+	upd.Date = "2027-01-05"
+	upd.Summary = "Đổi ngày hẹn"
+	if err := svc.Update(ctx, member, upd); err != nil {
+		t.Fatalf("Update() đổi Date lỗi = %v", err)
+	}
+
+	got, err := svc.Get(ctx, member, created.ID)
+	if err != nil {
+		t.Fatalf("Get() lỗi = %v", err)
+	}
+	if got.ID != "2026.12.30.001" {
+		t.Errorf("ID bị đổi thành %q; mong muốn giữ nguyên 2026.12.30.001", got.ID)
+	}
+	if got.Date != "2027-01-05" {
+		t.Errorf("Date = %q; mong muốn 2027-01-05", got.Date)
+	}
+	if got.UpdatedDate != "2027-01-02" {
+		t.Errorf("UpdatedDate = %q; mong muốn 2027-01-02", got.UpdatedDate)
+	}
+}
+
 func TestTaskService_RBACPermissions(t *testing.T) {
 	ctx := context.Background()
 	fixedNow := func() time.Time {

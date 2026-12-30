@@ -78,9 +78,13 @@ Cập nhật sau mỗi bước hoàn thành.
   * Gắn mặc định `export.NewHTTPHandler(nil)` vào route `GET /tasks/export` trong `internal/web/server.go` và thêm test end-to-end `TestWeb_DefaultXLSXExportEndToEnd`.
 * **GitHub Checkpoint:** Đã merge PR `#5` (`feat/export` → `main`), CI xanh.
 
-### Phần 8: Sẵn sàng vận hành (`cmd/server/main.go`) — Hoàn thành (chờ test local & tag `v1.0.0-rc1`)
+### Phần 8: Sẵn sàng vận hành (`cmd/server/main.go`) — Hoàn thành (chờ push CI & tag `v1.0.0-rc1`)
 * **Bước 8.1 (Hoàn thành):**
-  * Tạo `cmd/server/main.go`: cấu hình `http.Server` đủ 4 timeout (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`), giới hạn kích thước request `1 MiB` (`http.MaxBytesReader`), `recoverMiddleware` chống lộ stack trace, `securityHeadersMiddleware` (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, CSP chặt `default-src 'self'`), graceful shutdown bằng `signal.NotifyContext` + `server.Shutdown`, endpoint `GET /healthz` chạy `SELECT 1` với timeout (`200` / `503`), cờ `-create-admin` và `-backup <file>` (`VACUUM INTO`, không ghi đè).
-  * Tạo `cmd/server/main_test.go`: test `/healthz` (`200` & `503`), security headers, panic recovery, giới hạn kích thước body (`413`), timeouts, `-backup` + khôi phục dữ liệu thật, và `-create-admin`.
+  * Tạo `cmd/server/main.go`: cấu hình `http.Server` đủ 4 timeout (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`), giới hạn kích thước request `1 MiB` (`http.MaxBytesReader`), `recoverMiddleware` chống lộ stack trace (re-panic `http.ErrAbortHandler`), `securityHeadersMiddleware` (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, CSP chặt `default-src 'self'`), graceful shutdown bằng `signal.NotifyContext` + `server.Shutdown`, endpoint `GET /healthz` chạy `SELECT 1` với timeout (`200` / `503`), cờ `-create-admin` và `-backup <file>` (`VACUUM INTO`, kiểm tra file nguồn tồn tại và từ chối ghi đè).
+  * Tạo `cmd/server/main_test.go`: test `/healthz` (`200` & `503`), security headers, panic recovery, giới hạn kích thước body (`413` trên route web thật), timeouts, `-backup` + khôi phục dữ liệu thật, và `-create-admin`.
   * Cập nhật `README.md` hướng dẫn chạy local, tạo admin, backup local & Turso.
-* **GitHub Checkpoint:** Chạy thử cục bộ tại `http://localhost:8080`, commit + push lên GitHub, xác nhận CI xanh và gắn tag `v1.0.0-rc1` trước khi sang Phần 9 (Deploy).
+* **Bước 8.2 — Hoàn thiện review, UI & kiểm thử cục bộ (Hoàn thành):**
+  * Vá toàn bộ 8 điểm review (trả `413` trên form quá lớn, chặn `-backup` với nguồn không tồn tại, `go mod tidy`, tăng `counters` nguyên tử với `RETURNING seq`, `POST /logout` xóa cookie ngay cả khi phiên hết hạn, chống dò `username` theo thời gian bằng dummy PBKDF2, thông báo lỗi ngày thuần tiếng Việt).
+  * Thiết kế lại giao diện responsive (`style.css` + 9 template, cỡ chữ dễ đọc, vô hiệu hóa xuất Excel khi 0 việc, thông báo xanh tự mờ bằng pure CSS, sửa lỗi UTF-8 mojibake ở `layout.html`).
+  * Bổ sung đủ 100% test tự động từ bảng kiểm thử QA (gồm `DB-04` concurrent `-race`, `WEB-03` SQLi, `AUTH-03`, `AUTH-08`, `ROLE-01..09`, `XLS-05`) và hoàn thành toàn bộ kiểm thử thủ công cục bộ.
+* **GitHub Checkpoint:** Commit + push nhánh `feat/server`, mở PR → `main`, xác nhận CI xanh, merge và gắn tag `v1.0.0-rc1` trước khi sang Phần 9 (Deploy).
