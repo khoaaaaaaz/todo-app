@@ -1,0 +1,118 @@
+package web
+
+import (
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+
+	"todo-app/internal/auth"
+	"todo-app/internal/model"
+	"todo-app/internal/service"
+)
+
+// ExportHandler là hook cho Phần 7 (internal/export) gắn chức năng xuất .xlsx vào GET /tasks/export.
+type ExportHandler func(w http.ResponseWriter, r *http.Request, tasks []model.Task)
+
+// Options chứa các phụ thuộc được tiêm vào web.Server.
+type Options struct {
+	TaskService   *service.TaskService
+	AuthService   *auth.Service
+	TrustProxy    bool
+	Logger        *slog.Logger
+	ExportHandler ExportHandler
+}
+
+// Server triển khai http.Handler phục vụ toàn bộ giao diện web, định tuyến theo method
+// và bọc lớp bảo vệ CSRF (http.CrossOriginProtection).
+type Server struct {
+	tasks         *service.TaskService
+	auth          *auth.Service
+	trustProxy    bool
+	logger        *slog.Logger
+	renderer      *templateRenderer
+	exportHandler ExportHandler
+	handler       http.Handler
+}
+
+// NewServer khởi tạo web.Server, nạp toàn bộ template nhúng và đăng ký bảng định tuyến.
+func NewServer(opts Options) (*Server, error) {
+	if opts.TaskService == nil {
+		return nil, errors.New("TaskService không được nil")
+	}
+	if opts.AuthService == nil {
+		return nil, errors.New("AuthService không được nil")
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+
+	renderer, err := newTemplateRenderer(opts.Logger)
+	if err != nil {
+		return nil, err
+	}
+
+	s := &Server{
+		tasks:         opts.TaskService,
+		auth:          opts.AuthService,
+		trustProxy:    opts.TrustProxy,
+		logger:        opts.Logger,
+		renderer:      renderer,
+		exportHandler: opts.ExportHandler,
+	}
+
+	mux := http.NewServeMux()
+	s.registerRoutes(mux)
+
+	csrf := newCSRFProtection(s.renderError)
+	s.handler = csrf.Handler(mux)
+
+	return s, nil
+}
+
+// ServeHTTP ủy quyền request cho chuỗi middleware CSRF -> ServeMux.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.handler.ServeHTTP(w, r)
+}
+
+func (s *Server) registerRoutes(mux *http.ServeMux) {
+	withAuth := func(h http.HandlerFunc) http.Handler {
+		return requireAuth(s.auth, h)
+	}
+	withAdmin := func(h http.HandlerFunc) http.Handler {
+		return requireAuth(s.auth, requireAdmin(s.renderError, h))
+	}
+
+	// Tài nguyên tĩnh nhúng trong binary (/static/style.css)
+	mux.Handle("GET /static/", http.FileServerFS(staticFS))
+
+	// Trang chủ & xác thực
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/tasks", http.StatusSeeOther)
+	})
+	mux.HandleFunc("GET /login", s.handleLoginPage)
+	mux.HandleFunc("POST /login", s.handleLoginSubmit)
+	mux.Handle("POST /logout", withAuth(s.handleLogout))
+
+	// Quản lý công việc (Task CRUD + Export)
+	mux.Handle("GET /tasks", withAuth(s.handleListTasks))
+	mux.Handle("GET /tasks/new", withAuth(s.handleNewTaskPage))
+	mux.Handle("POST /tasks", withAuth(s.handleCreateTask))
+	mux.Handle("GET /tasks/export", withAuth(s.handleExportTasks))
+	mux.Handle("GET /tasks/{id}", withAuth(s.handleTaskDetail))
+	mux.Handle("GET /tasks/{id}/edit", withAuth(s.handleEditTaskPage))
+	mux.Handle("POST /tasks/{id}/edit", withAuth(s.handleUpdateTask))
+	mux.Handle("GET /tasks/{id}/delete", withAuth(s.handleDeleteTaskPage))
+	mux.Handle("POST /tasks/{id}/delete", withAuth(s.handleDeleteTask))
+
+	// Đổi mật khẩu của chính mình (mọi vai trò đang hoạt động)
+	mux.Handle("GET /account/password", withAuth(s.handleChangePasswordPage))
+	mux.Handle("POST /account/password", withAuth(s.handleChangePasswordSubmit))
+
+	// Quản lý người dùng (chỉ dành cho admin)
+	mux.Handle("GET /admin/users", withAdmin(s.handleListUsers))
+	mux.Handle("POST /admin/users", withAdmin(s.handleCreateUser))
+	mux.Handle("POST /admin/users/{username}/role", withAdmin(s.handleUpdateUserRole))
+	mux.Handle("POST /admin/users/{username}/status", withAdmin(s.handleUpdateUserStatus))
+	mux.Handle("POST /admin/users/{username}/reset-password", withAdmin(s.handleResetUserPassword))
+}

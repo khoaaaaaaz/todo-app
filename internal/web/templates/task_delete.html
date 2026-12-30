@@ -1,0 +1,15 @@
+{{define "content"}}
+<div class="page-header">
+  <h1>Xác nhận xóa công việc</h1>
+</div>
+
+<div class="card">
+  <p>Bạn có chắc chắn muốn xóa công việc <strong class="mono">{{.Task.ID}}</strong> — <strong>{{.Task.Summary}}</strong>?</p>
+  <p class="muted">Thao tác này không thể hoàn tác và mã ID sẽ không được cấp lại.</p>
+
+  <form method="post" action="/tasks/{{.Task.ID}}/delete" class="actions">
+    <button type="submit" class="btn btn-danger">Xác nhận xóa</button>
+    <a class="btn" href="/tasks/{{.Task.ID}}">Hủy</a>
+  </form>
+</div>
+{{end}}

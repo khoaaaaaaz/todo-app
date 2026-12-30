@@ -1,0 +1,52 @@
+{{define "content"}}
+<div class="page-header">
+  <h1>{{if .IsEdit}}Sửa công việc {{.Task.ID}}{{else}}Thêm công việc mới{{end}}</h1>
+  <a class="btn" href="{{if .IsEdit}}/tasks/{{.Task.ID}}{{else}}/tasks{{end}}">← Quay lại</a>
+</div>
+
+<div class="card">
+  <form method="post" action="{{if .IsEdit}}/tasks/{{.Task.ID}}/edit{{else}}/tasks{{end}}">
+    {{if .IsEdit}}
+    <input type="hidden" name="version" value="{{.Task.Version}}">
+    {{end}}
+
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="date">Date (YYYY-MM-DD{{if not .IsEdit}}, để trống tự lấy hôm nay{{end}})</label>
+        <input id="date" name="date" type="date" value="{{.Task.Date}}"{{if .IsEdit}} required{{end}}>
+      </div>
+      <div class="form-group">
+        <label for="status">Status</label>
+        <select id="status" name="status">
+          {{range .Statuses}}
+          <option value="{{.}}"{{if eq . $.Task.Status}} selected{{end}}>{{.}}</option>
+          {{end}}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="module">Module</label>
+        <input id="module" name="module" type="text" value="{{.Task.Module}}">
+      </div>
+      <div class="form-group">
+        <label for="pic">PIC</label>
+        <input id="pic" name="pic" type="text" value="{{.Task.PIC}}">
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="summary">Summary *</label>
+      <input id="summary" name="summary" type="text" value="{{.Task.Summary}}" required>
+    </div>
+
+    <div class="form-group">
+      <label for="detail">Detail</label>
+      <textarea id="detail" name="detail">{{.Task.Detail}}</textarea>
+    </div>
+
+    <div class="actions">
+      <button type="submit" class="btn btn-primary">{{if .IsEdit}}Lưu thay đổi{{else}}Thêm công việc{{end}}</button>
+      <a class="btn" href="{{if .IsEdit}}/tasks/{{.Task.ID}}{{else}}/tasks{{end}}">Hủy</a>
+    </div>
+  </form>
+</div>
+{{end}}

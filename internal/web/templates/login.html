@@ -1,0 +1,18 @@
+{{define "content"}}
+<div class="card">
+  <div class="page-header">
+    <h1>Đăng nhập</h1>
+  </div>
+  <form method="post" action="/login">
+    <div class="form-group">
+      <label for="username">Tên đăng nhập</label>
+      <input id="username" name="username" type="text" value="{{.Username}}" autocomplete="username" required autofocus>
+    </div>
+    <div class="form-group">
+      <label for="password">Mật khẩu</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn btn-primary">Đăng nhập</button>
+  </form>
+</div>
+{{end}}

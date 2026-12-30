@@ -1,0 +1,12 @@
+{{define "content"}}
+<div class="card">
+  <h1>{{.StatusCode}} — {{.Heading}}</h1>
+  <p>{{.Message}}</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="/tasks">Về danh sách công việc</a>
+    {{if .BackURL}}
+    <a class="btn" href="{{.BackURL}}">Thử lại</a>
+    {{end}}
+  </div>
+</div>
+{{end}}
