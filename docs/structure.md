@@ -28,6 +28,13 @@ todo-app/
 │   ├── progress.md             # Theo dõi tiến độ từng bước và lịch sử GitHub Checkpoint
 │   └── structure.md            # Tài liệu cấu trúc thư mục và trách nhiệm từng package (file này)
 └── internal/
+    ├── auth/
+    │   ├── auth.go             # Service xác thực: Login, phiên (rand.Text + JOIN users), cookie flags, quản lý user, CreateAdminFromEnv
+    │   ├── auth_test.go        # Unit test phiên, cookie, rate-limit, JOIN tức thì, bảo vệ admin cuối, đổi/reset mật khẩu
+    │   ├── password.go         # Băm/xác thực mật khẩu PBKDF2-SHA256 (600.000 vòng, salt 16B, ConstantTimeCompare) & HashToken
+    │   ├── password_test.go    # Unit test HashPassword, VerifyPassword, HashToken
+    │   ├── ratelimit.go        # LoginLimiter (IP + username + dọn bộ nhớ) & ClientIP chống giả mạo X-Forwarded-For
+    │   └── ratelimit_test.go   # Unit test rate-limit IP/username, tự mở khóa, dọn RAM, giả mạo XFF, concurrency
     ├── config/
     │   ├── config.go           # Đọc & kiểm tra biến môi trường, khởi tạo log/slog ẩn secret
     │   └── config_test.go      # Unit test mặc định, ghi đè qua t.Setenv, kiểm tra ẩn token/password trong log
@@ -79,3 +86,8 @@ todo-app/
 * Nhúng `time/tzdata` để quy đổi múi giờ `Asia/Ho_Chi_Minh` chạy đúng trên mọi môi trường (Windows, Alpine Docker).
 * Nhận `actor model.User` theo từng lời gọi hàm (không lưu trạng thái user trên struct dùng chung) để tránh data race khi nhiều người dùng thao tác đồng thời.
 * Kiểm tra quyền dựa trên bản ghi thật từ Storage, khóa bất biến `ID` và `CreatedBy`, và ghi audit log bằng `log/slog`.
+
+### `internal/auth`
+* `password.go`: Sử dụng `crypto/pbkdf2` (chuẩn Go, PBKDF2-HMAC-SHA256, 600.000 vòng, salt 16 byte ngẫu nhiên từ `crypto/rand`) và `subtle.ConstantTimeCompare` chống timing attack; `HashToken` dùng SHA-256 để DB không bao giờ chứa session token gốc.
+* `ratelimit.go`: `LoginLimiter` giới hạn số lượt thử theo IP (chạy trước PBKDF2) và số lần đăng nhập sai theo `username` (tự động mở khóa sau thời hạn), tự dọn map hết hạn tránh tràn RAM; `ClientIP`/`ClientIPWithHops` chỉ đọc `X-Forwarded-For` khi `APP_TRUST_PROXY=true` và lấy từ phía phải để chống giả mạo header.
+* `auth.go`: Quản lý phiên bằng `rand.Text()` (lưu SHA-256 trong `sessions`), cookie `HttpOnly`/`Secure`/`SameSite=Lax`, xác thực luôn `JOIN` `sessions` + `users`, quản lý user cho `admin` (chống khóa/hạ quyền `admin` cuối cùng trong 1 transaction), và `CreateAdminFromEnv` khởi tạo admin đầu tiên từ biến môi trường không lộ mật khẩu.

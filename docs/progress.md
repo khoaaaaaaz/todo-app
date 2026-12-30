@@ -9,8 +9,8 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 1** | Hoàn thiện tầng Model (`internal/model`) | **Hoàn thành** | Đã push lên `main` (`coverage: 100.0%`) |
 | **Phần 2** | Nền tảng dự án, Cấu hình, Docs & GitHub CI (`internal/config`, `.github`) | **Hoàn thành** | Đã push lên `main` — GitHub Actions CI Xanh (PASS) |
 | **Phần 3** | Storage — SQLite Local & Turso Cloud (`internal/storage`) | **Hoàn thành** | Đã merge PR `#1` (`feat/storage` → `main`), CI xanh, `TestTursoIntegration` PASS (3.51s) |
-| **Phần 4** | Tầng Service (`internal/service`) | **Hoàn thành (chờ push CI)** | Xong `TaskService` + Mock Storage + test phân quyền, múi giờ VN, concurrency |
-| **Phần 5** | Đăng nhập, Phiên & Quản lý người dùng (`internal/auth`) | Chưa làm | PBKDF2, rate-limit theo IP & username, session JOIN user |
+| **Phần 4** | Tầng Service (`internal/service`) | **Hoàn thành** | Đã merge `feat/service` → `main`, CI xanh (`coverage: 97.4%`) |
+| **Phần 5** | Đăng nhập, Phiên & Quản lý người dùng (`internal/auth`) | **Hoàn thành (chờ push CI)** | Xong Bước 5.1, 5.2, 5.3 (`password.go`, `ratelimit.go`, `auth.go` + full tests) |
 | **Phần 6** | Giao diện Web (`internal/web`) | Chưa làm | `html/template`, PRG `303`, CSRF `http.CrossOriginProtection` |
 | **Phần 7** | Export Excel `.xlsx` (`internal/export`) | Chưa làm | OOXML thuần Go với `archive/zip` & lọc ký tự điều khiển XML 1.0 |
 | **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | Chưa làm | Timeouts, security headers, `/healthz` (`SELECT 1`), `-backup` |
@@ -46,8 +46,17 @@ Cập nhật sau mỗi bước hoàn thành.
   * Tạo `internal/storage/turso_test.go`: đã chạy `TestTursoIntegration` **PASS (3.51s)** trên database Turso thật (`todo-test`, region Singapore), xác nhận `OpenDB`, `SELECT 1`, `Migrate` lũy đẳng và đủ 5 hàm CRUD hoạt động chính xác trên cloud.
 * **GitHub Checkpoint:** Đã mở PR `#1` (`feat/storage` → `main`), CI xanh và merge vào `main`.
 
-### Phần 4: Tầng Service (`internal/service`) — Hoàn thành (chờ push CI)
+### Phần 4: Tầng Service (`internal/service`) — Hoàn thành
 * **Bước 4.1 (Hoàn thành):**
   * Tạo `internal/service/task_service.go`: `TaskService` nhận `storage.Storage`, `now func() time.Time` (nhúng `time/tzdata`, mặc định `Asia/Ho_Chi_Minh`), và `*slog.Logger`. Truyền `actor model.User` theo từng lời gọi hàm (không lưu field) để an toàn đồng thời; gán mặc định `Date`, `Status=New`, `UpdatedDate`, `CreatedBy`, kiểm tra quyền bằng `model.CanAdd`/`CanModify`, chặn sửa `ID`/`CreatedBy`, ghi audit log.
   * Tạo `internal/service/task_service_test.go`: viết `mockStorage` trong RAM (an toàn `-race`), test đủ 3 vai trò (`viewer`/`member`/`admin` + user bị khóa), test đổi ngày UTC → giờ Việt Nam (UTC+7), test đầy đủ lỗi (`ErrForbidden`, `ErrInvalidInput`, `ErrNotFound`, `ErrConflict`, `ErrLimit`) và test gọi đồng thời nhiều goroutine.
-* **GitHub Checkpoint:** Commit + push lên GitHub (nhánh `feat/service` hoặc `main`), xác nhận CI xanh trước khi sang Phần 5.
+* **GitHub Checkpoint:** Đã merge vào `main` và CI xanh.
+
+### Phần 5: Đăng nhập, Phiên & Quản lý người dùng (`internal/auth`) — Hoàn thành (chờ push CI)
+* **Bước 5.1 (Hoàn thành):**
+  * Tạo `internal/auth/password.go` & `password_test.go`: băm mật khẩu bằng `crypto/pbkdf2` (PBKDF2-SHA256, 600.000 vòng, salt 16 byte từ `crypto/rand`), kiểm tra bằng `subtle.ConstantTimeCompare`, và `HashToken` dùng SHA-256 để chỉ lưu hash của session token vào DB.
+* **Bước 5.2 (Hoàn thành):**
+  * Tạo `internal/auth/ratelimit.go` & `ratelimit_test.go`: `LoginLimiter` chống brute-force & treo CPU PBKDF2 theo cả IP (`AllowIP`) và `username` (`IsUsernameBlocked`/`RecordLoginFailure`/`ResetUsername`, tự mở khóa sau `UserLockWindow`), có cơ chế dọn bộ nhớ định kỳ; `ClientIP`/`ClientIPWithHops` chống giả mạo `X-Forwarded-For` bằng cách đọc từ phải sang (chỉ khi `APP_TRUST_PROXY=true`).
+* **Bước 5.3 (Hoàn thành):**
+  * Tạo `internal/auth/auth.go` & `auth_test.go`: quản lý phiên bằng `rand.Text()` (DB chỉ lưu SHA-256), cookie `HttpOnly`/`Secure`/`SameSite=Lax`, xác thực luôn `JOIN` `sessions` + `users` (hiệu lực ngay khi đổi quyền/khóa), tự dọn phiên hết hạn, xóa phiên khi đăng xuất/đổi mật khẩu/khóa/reset mật khẩu, quản lý user cho `admin` (chống khóa/hạ quyền `admin` cuối cùng trong cùng 1 transaction), và `CreateAdminFromEnv` đọc `APP_ADMIN_USERNAME`/`APP_ADMIN_PASSWORD` không in/log mật khẩu.
+* **GitHub Checkpoint:** Commit + push nhánh `feat/auth`, mở PR → `main`, xác nhận CI xanh và merge trước khi sang Phần 6.
