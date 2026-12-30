@@ -1,0 +1,37 @@
+{{define "content"}}
+<div class="page-header">
+  <h1>Chi tiết công việc</h1>
+  <div class="actions">
+    <a class="btn" href="/tasks">← Quay lại danh sách</a>
+    {{if canModify .User .Task}}
+    <a class="btn btn-primary" href="/tasks/{{.Task.ID}}/edit">Sửa</a>
+    <a class="btn btn-danger" href="/tasks/{{.Task.ID}}/delete">Xóa</a>
+    {{end}}
+  </div>
+</div>
+
+<div class="card">
+  <dl class="detail-list">
+    <dt>ID</dt>
+    <dd class="mono">{{.Task.ID}}</dd>
+    <dt>Date</dt>
+    <dd class="mono">{{.Task.Date}}</dd>
+    <dt>Module</dt>
+    <dd>{{.Task.Module}}</dd>
+    <dt>Summary</dt>
+    <dd>{{.Task.Summary}}</dd>
+    <dt>Detail</dt>
+    <dd>{{.Task.Detail}}</dd>
+    <dt>Status</dt>
+    <dd><span class="badge {{statusClass .Task.Status}}">{{.Task.Status}}</span></dd>
+    <dt>PIC</dt>
+    <dd>{{.Task.PIC}}</dd>
+    <dt>Updated Date</dt>
+    <dd class="mono">{{.Task.UpdatedDate}}</dd>
+    <dt>Người tạo</dt>
+    <dd>{{.Task.CreatedBy}}</dd>
+    <dt>Phiên bản</dt>
+    <dd>{{.Task.Version}}</dd>
+  </dl>
+</div>
+{{end}}

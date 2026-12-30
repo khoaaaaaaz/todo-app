@@ -1,0 +1,159 @@
+package web
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net/http"
+
+	"todo-app/internal/model"
+)
+
+//go:embed templates/*.html
+var templatesFS embed.FS
+
+//go:embed static/*
+var staticFS embed.FS
+
+var templatePages = []string{
+	"login.html",
+	"tasks_list.html",
+	"task_detail.html",
+	"task_form.html",
+	"task_delete.html",
+	"change_password.html",
+	"users.html",
+	"error.html",
+}
+
+type pageBase struct {
+	Title   string
+	User    model.User
+	HasUser bool
+	Compact bool
+	Flash   string
+	Error   string
+}
+
+type loginPageData struct {
+	pageBase
+	Username string
+}
+
+type tasksListPageData struct {
+	pageBase
+	Tasks     []model.Task
+	Filter    model.Filter
+	Statuses  []model.Status
+	ExportURL string
+}
+
+type taskDetailPageData struct {
+	pageBase
+	Task model.Task
+}
+
+type taskFormPageData struct {
+	pageBase
+	Task     model.Task
+	Statuses []model.Status
+	IsEdit   bool
+}
+
+type usersPageData struct {
+	pageBase
+	Users []model.User
+	Roles []model.Role
+}
+
+type errorPageData struct {
+	pageBase
+	StatusCode int
+	Heading    string
+	Message    string
+	BackURL    string
+}
+
+type templateRenderer struct {
+	pages  map[string]*template.Template
+	logger *slog.Logger
+}
+
+func newTemplateRenderer(logger *slog.Logger) (*templateRenderer, error) {
+	funcs := template.FuncMap{
+		"truncateRunes":  truncateRunes,
+		"statusClass":    statusClass,
+		"canAdd":         model.CanAdd,
+		"canModify":      model.CanModify,
+		"canManageUsers": model.CanManageUsers,
+	}
+
+	pages := make(map[string]*template.Template, len(templatePages))
+	for _, page := range templatePages {
+		tmpl, err := template.New("layout").Funcs(funcs).ParseFS(templatesFS, "templates/layout.html", "templates/"+page)
+		if err != nil {
+			return nil, fmt.Errorf("không thể nạp template %q: %w", page, err)
+		}
+		pages[page] = tmpl
+	}
+
+	return &templateRenderer{
+		pages:  pages,
+		logger: logger,
+	}, nil
+}
+
+// render kết xuất HTML vào bộ đệm trước để tránh gửi nửa trang HTML lỗi khi template gặp sự cố.
+func (tr *templateRenderer) render(w http.ResponseWriter, statusCode int, page string, data any) {
+	tmpl, ok := tr.pages[page]
+	if !ok {
+		http.Error(w, "Lỗi hệ thống: không tìm thấy giao diện", http.StatusInternalServerError)
+		return
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
+		if tr.logger != nil {
+			tr.logger.Error("lỗi kết xuất template", "page", page, "error", err)
+		}
+		http.Error(w, "Lỗi hệ thống khi hiển thị trang", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(statusCode)
+	_, _ = buf.WriteTo(w)
+}
+
+// truncateRunes cắt chuỗi theo số ký tự Unicode (rune), không làm hỏng ký tự tiếng Việt có dấu.
+func truncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max]) + "…"
+}
+
+func statusClass(st model.Status) string {
+	switch st {
+	case model.StatusNew:
+		return "status-new"
+	case model.StatusInProgress:
+		return "status-in-progress"
+	case model.StatusWaiting:
+		return "status-waiting"
+	case model.StatusPending:
+		return "status-pending"
+	case model.StatusDone:
+		return "status-done"
+	case model.StatusCancel:
+		return "status-cancel"
+	default:
+		return ""
+	}
+}

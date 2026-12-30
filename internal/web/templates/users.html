@@ -1,0 +1,89 @@
+{{define "content"}}
+<div class="page-header">
+  <h1>Quản lý người dùng</h1>
+  <a class="btn" href="/tasks">← Danh sách công việc</a>
+</div>
+
+<div class="card">
+  <h2>Tạo tài khoản mới</h2>
+  <form method="post" action="/admin/users" class="form-grid">
+    <div class="form-group">
+      <label for="new-username">Tên đăng nhập (3–32 ký tự: a-z, 0-9, _, -)</label>
+      <input id="new-username" name="username" type="text" required>
+    </div>
+    <div class="form-group">
+      <label for="new-password">Mật khẩu (tối thiểu 8 ký tự)</label>
+      <input id="new-password" name="password" type="password" minlength="8" required>
+    </div>
+    <div class="form-group">
+      <label for="new-role">Vai trò</label>
+      <select id="new-role" name="role">
+        {{range .Roles}}
+        <option value="{{.}}">{{.}}</option>
+        {{end}}
+      </select>
+    </div>
+    <div class="form-group" style="align-self: end;">
+      <button type="submit" class="btn btn-primary">Tạo tài khoản</button>
+    </div>
+  </form>
+</div>
+
+<div class="card table-wrap">
+  <h2>Danh sách tài khoản</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Username</th>
+        <th>Vai trò</th>
+        <th>Trạng thái</th>
+        <th>Đổi vai trò</th>
+        <th>Khóa / Mở</th>
+        <th>Đặt lại mật khẩu</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range $u := .Users}}
+      <tr>
+        <td class="mono">{{$u.Username}}</td>
+        <td>{{$u.Role}}</td>
+        <td>
+          {{if $u.Disabled}}
+          <span class="badge badge-disabled">Đã khóa</span>
+          {{else}}
+          <span class="badge badge-active">Hoạt động</span>
+          {{end}}
+        </td>
+        <td>
+          <form method="post" action="/admin/users/{{$u.Username}}/role" class="inline-form">
+            <select name="role">
+              {{range $.Roles}}
+              <option value="{{.}}"{{if eq . $u.Role}} selected{{end}}>{{.}}</option>
+              {{end}}
+            </select>
+            <button type="submit" class="btn btn-sm">Đổi</button>
+          </form>
+        </td>
+        <td>
+          <form method="post" action="/admin/users/{{$u.Username}}/status" class="inline-form">
+            {{if $u.Disabled}}
+            <input type="hidden" name="disabled" value="false">
+            <button type="submit" class="btn btn-sm">Mở khóa</button>
+            {{else}}
+            <input type="hidden" name="disabled" value="true">
+            <button type="submit" class="btn btn-sm btn-danger">Khóa</button>
+            {{end}}
+          </form>
+        </td>
+        <td>
+          <form method="post" action="/admin/users/{{$u.Username}}/reset-password" class="inline-form">
+            <input name="new_password" type="password" placeholder="MK mới (≥8 ký tự)" minlength="8" required>
+            <button type="submit" class="btn btn-sm">Đặt lại</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

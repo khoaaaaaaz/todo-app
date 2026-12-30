@@ -1,0 +1,40 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — Quản lý công việc</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/tasks">Todo App</a>
+      {{if .HasUser}}
+      <nav class="nav">
+        <a href="/tasks">Danh sách</a>
+        {{if canManageUsers .User}}
+        <a href="/admin/users">Quản lý người dùng</a>
+        {{end}}
+        <a href="/account/password">Đổi mật khẩu</a>
+        <span class="user-pill">{{.User.Username}} ({{.User.Role}})</span>
+        <form method="post" action="/logout">
+          <button type="submit" class="btn btn-sm">Đăng xuất</button>
+        </form>
+      </nav>
+      {{end}}
+    </div>
+  </header>
+
+  <main class="container{{if .Compact}} container-sm{{end}}">
+    {{if .Flash}}
+    <div class="alert alert-success">{{.Flash}}</div>
+    {{end}}
+    {{if .Error}}
+    <div class="alert alert-error">{{.Error}}</div>
+    {{end}}
+    {{template "content" .}}
+  </main>
+</body>
+</html>
+{{end}}
