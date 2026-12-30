@@ -555,6 +555,7 @@ textarea {
 /* ---------- Bảng ---------- */
 .table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 table {
@@ -591,6 +592,10 @@ tbody tr:hover {
 
 tbody tr:last-child td {
   border-bottom: none;
+}
+
+td.cell-summary {
+  min-width: 170px;
 }
 
 td.cell-summary a {
@@ -703,6 +708,7 @@ td.cell-actions .actions {
 .detail-list dt {
   font-size: 0.92rem;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .detail-list dd {
@@ -880,6 +886,10 @@ td.cell-actions .actions {
   font-size: 0.92rem;
 }
 
+#tasks-export-slot {
+  display: contents;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 960px) {
   .detail-layout {
@@ -900,16 +910,37 @@ td.cell-actions .actions {
     font-size: 15px;
   }
 
+  /* Tắt sticky trên điện thoại để thanh điều hướng nhiều dòng không chiếm diện tích cuộn */
+  .topbar {
+    position: static;
+  }
+
   .topbar-inner {
-    padding: 0.5rem 1rem;
+    padding: 0.65rem 1rem;
+    gap: 0.5rem;
+  }
+
+  .nav {
+    width: 100%;
+    gap: 0.35rem;
+  }
+
+  .nav-link {
+    padding: 0.4rem 0.65rem;
+    font-size: 0.88rem;
   }
 
   .nav-divider {
     display: none;
   }
 
+  .user-pill {
+    margin-right: auto;
+    font-size: 0.85rem;
+  }
+
   .container {
-    padding: 1.25rem 1rem 2rem;
+    padding: 1.15rem 0.85rem 2rem;
   }
 
   .container-auth {
@@ -917,19 +948,28 @@ td.cell-actions .actions {
   }
 
   .card {
-    padding: 1.15rem;
+    padding: 1.1rem;
   }
 
-  .form-actions {
-    margin: 0.5rem -1.15rem -1.15rem;
-    padding: 0.85rem 1.15rem;
+  .card-header {
+    padding: 0.9rem 1.1rem;
   }
 
-  .form-actions .btn {
-    flex: 1 1 auto;
+  .auth-card,
+  .confirm-card {
+    padding: 1.5rem 1.1rem;
   }
 
-  .filter-form {
+  /* Giữ font-size >= 16px trên input/select/textarea để tránh iOS Safari tự zoom khi chạm vào ô nhập */
+  input[type="text"],
+  input[type="password"],
+  input[type="date"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .form-grid {
     grid-template-columns: 1fr;
   }
 
@@ -937,11 +977,42 @@ td.cell-actions .actions {
     display: none;
   }
 
+  .form-actions {
+    margin: 0.5rem -1.1rem -1.1rem;
+    padding: 0.85rem 1.1rem;
+  }
+
+  .form-actions .btn,
+  .confirm-card .actions .btn {
+    flex: 1 1 0;
+  }
+
+  .filter-form {
+    grid-template-columns: 1fr;
+  }
+
+  .filter-form .filter-actions {
+    width: 100%;
+  }
+
+  .filter-form .filter-actions .btn {
+    flex: 1 1 0;
+  }
+
   .page-header h1 {
-    font-size: 1.35rem;
+    font-size: 1.4rem;
   }
 
   .page-header > .actions {
     width: 100%;
+  }
+
+  .page-header > .actions .btn {
+    flex: 1 1 0;
+  }
+
+  th,
+  td {
+    padding: 0.65rem 0.7rem;
   }
 }
