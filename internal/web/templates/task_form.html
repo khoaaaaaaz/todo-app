@@ -1,7 +1,9 @@
 {{define "content"}}
 <div class="page-header">
-  <h1>{{if .IsEdit}}Sửa công việc {{.Task.ID}}{{else}}Thêm công việc mới{{end}}</h1>
-  <a class="btn" href="{{if .IsEdit}}/tasks/{{.Task.ID}}{{else}}/tasks{{end}}">← Quay lại</a>
+  <div>
+    <a class="back-link" href="{{if .IsEdit}}/tasks/{{.Task.ID}}{{else}}/tasks{{end}}">← Quay lại</a>
+    <h1>{{if .IsEdit}}Sửa công việc <span class="mono">{{.Task.ID}}</span>{{else}}Thêm công việc mới{{end}}</h1>
+  </div>
 </div>
 
 <div class="card">
@@ -12,8 +14,9 @@
 
     <div class="form-grid">
       <div class="form-group">
-        <label for="date">Date (YYYY-MM-DD{{if not .IsEdit}}, để trống tự lấy hôm nay{{end}})</label>
+        <label for="date">Date{{if .IsEdit}}<span class="required">*</span>{{end}}</label>
         <input id="date" name="date" type="date" value="{{.Task.Date}}"{{if .IsEdit}} required{{end}}>
+        {{if not .IsEdit}}<span class="form-hint">Để trống sẽ tự lấy ngày hôm nay</span>{{end}}
       </div>
       <div class="form-group">
         <label for="status">Status</label>
@@ -25,27 +28,27 @@
       </div>
       <div class="form-group">
         <label for="module">Module</label>
-        <input id="module" name="module" type="text" value="{{.Task.Module}}">
+        <input id="module" name="module" type="text" value="{{.Task.Module}}" placeholder="vd: Kế toán">
       </div>
       <div class="form-group">
         <label for="pic">PIC</label>
-        <input id="pic" name="pic" type="text" value="{{.Task.PIC}}">
+        <input id="pic" name="pic" type="text" value="{{.Task.PIC}}" placeholder="Người phụ trách">
       </div>
     </div>
 
     <div class="form-group">
-      <label for="summary">Summary *</label>
-      <input id="summary" name="summary" type="text" value="{{.Task.Summary}}" required>
+      <label for="summary">Summary<span class="required">*</span></label>
+      <input id="summary" name="summary" type="text" value="{{.Task.Summary}}" placeholder="Mô tả ngắn gọn công việc" required>
     </div>
 
     <div class="form-group">
       <label for="detail">Detail</label>
-      <textarea id="detail" name="detail">{{.Task.Detail}}</textarea>
+      <textarea id="detail" name="detail" placeholder="Thông tin chi tiết, ghi chú...">{{.Task.Detail}}</textarea>
     </div>
 
-    <div class="actions">
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{{if .IsEdit}}/tasks/{{.Task.ID}}{{else}}/tasks{{end}}">Hủy</a>
       <button type="submit" class="btn btn-primary">{{if .IsEdit}}Lưu thay đổi{{else}}Thêm công việc{{end}}</button>
-      <a class="btn" href="{{if .IsEdit}}/tasks/{{.Task.ID}}{{else}}/tasks{{end}}">Hủy</a>
     </div>
   </form>
 </div>

@@ -7,31 +7,41 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+  {{if .HasUser}}
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/tasks">Todo App</a>
-      {{if .HasUser}}
+      <a class="brand" href="/tasks">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>
+        </span>
+        Todo App
+      </a>
       <nav class="nav">
-        <a href="/tasks">Danh sách</a>
+        <a class="nav-link" href="/tasks">Danh sách</a>
         {{if canManageUsers .User}}
-        <a href="/admin/users">Quản lý người dùng</a>
+        <a class="nav-link" href="/admin/users">Quản lý người dùng</a>
         {{end}}
-        <a href="/account/password">Đổi mật khẩu</a>
-        <span class="user-pill">{{.User.Username}} ({{.User.Role}})</span>
+        <a class="nav-link" href="/account/password">Đổi mật khẩu</a>
+        <span class="nav-divider" aria-hidden="true"></span>
+        <span class="user-pill">
+          <span class="avatar" aria-hidden="true">{{initial .User.Username}}</span>
+          {{.User.Username}}
+          <span class="role-tag">{{.User.Role}}</span>
+        </span>
         <form method="post" action="/logout">
           <button type="submit" class="btn btn-sm">Đăng xuất</button>
         </form>
       </nav>
-      {{end}}
     </div>
   </header>
+  {{end}}
 
-  <main class="container{{if .Compact}} container-sm{{end}}">
+  <main class="container{{if not .HasUser}} container-auth{{else if .Compact}} container-sm{{end}}">
     {{if .Flash}}
-    <div class="alert alert-success">{{.Flash}}</div>
+    <div class="alert alert-success" role="status">{{.Flash}}</div>
     {{end}}
     {{if .Error}}
-    <div class="alert alert-error">{{.Error}}</div>
+    <div class="alert alert-error" role="alert">{{.Error}}</div>
     {{end}}
     {{template "content" .}}
   </main>

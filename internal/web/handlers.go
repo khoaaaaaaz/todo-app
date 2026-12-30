@@ -215,6 +215,17 @@ func (s *Server) handleExportTasks(w http.ResponseWriter, r *http.Request) {
 		s.renderServiceError(w, r, err, "/tasks")
 		return
 	}
+	if len(tasks) == 0 {
+		base := s.basePage(r, "Danh sách công việc", false)
+		base.Error = "Không có công việc nào phù hợp để xuất Excel."
+		s.renderer.render(w, http.StatusBadRequest, "tasks_list.html", tasksListPageData{
+			pageBase:  base,
+			Filter:    filter,
+			Statuses:  model.AllStatus(),
+			ExportURL: buildExportURL(filter),
+		})
+		return
+	}
 	s.exportHandler(w, r, tasks)
 }
 
