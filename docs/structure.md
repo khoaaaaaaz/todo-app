@@ -22,7 +22,8 @@ todo-app/
 ├── .gitignore                  # Chặn commit *.db, .env, file binary build
 ├── README.md                   # Tổng quan dự án, bảng biến môi trường và lệnh chạy test
 ├── final_go_plan.md            # Kế hoạch tổng thể 9 phần
-├── go.mod                      # Module todo-app (Go 1.27.5)
+├── go.mod                      # Module todo-app (Go 1.27.5, ghim modernc.org/sqlite & libsql-client-go)
+├── go.sum                      # Checksum khóa phiên bản các thư viện phụ thuộc
 ├── docs/
 │   ├── progress.md             # Theo dõi tiến độ từng bước và lịch sử GitHub Checkpoint
 │   └── structure.md            # Tài liệu cấu trúc thư mục và trách nhiệm từng package (file này)
@@ -30,14 +31,23 @@ todo-app/
     ├── config/
     │   ├── config.go           # Đọc & kiểm tra biến môi trường, khởi tạo log/slog ẩn secret
     │   └── config_test.go      # Unit test mặc định, ghi đè qua t.Setenv, kiểm tra ẩn token/password trong log
-    └── model/
-        ├── errors.go           # 5 sentinel errors tiếng Việt (ErrNotFound, ErrForbidden, ErrConflict, ErrLimit, ErrInvalidInput)
-        ├── filter.go           # Bộ lọc Task (Date, Status, Module tiếng Việt không phân biệt hoa thường)
-        ├── filter_test.go      # Unit test Filter.Validate và Filter.Match
-        ├── task.go             # Struct Task, Status (6 giá trị), DateLayout, Validate, NewID
-        ├── task_test.go        # Unit test Status, Task.Validate, NewID
-        ├── user.go             # Role, User, chuẩn hóa/kiểm tra username & password, hàm phân quyền thuần túy
-        └── user_test.go        # Unit test bảng phân quyền 3 vai trò và validation tài khoản
+    ├── model/
+    │   ├── errors.go           # 5 sentinel errors tiếng Việt (ErrNotFound, ErrForbidden, ErrConflict, ErrLimit, ErrInvalidInput)
+    │   ├── filter.go           # Bộ lọc Task (Date, Status, Module tiếng Việt không phân biệt hoa thường)
+    │   ├── filter_test.go      # Unit test Filter.Validate và Filter.Match
+    │   ├── task.go             # Struct Task, Status (6 giá trị), DateLayout, Validate, NewID
+    │   ├── task_test.go        # Unit test Status, Task.Validate, NewID
+    │   ├── user.go             # Role, User, chuẩn hóa/kiểm tra username & password, hàm phân quyền thuần túy
+    │   └── user_test.go        # Unit test bảng phân quyền 3 vai trò và validation tài khoản
+    └── storage/
+        ├── db.go                   # OpenDB (rẽ nhánh SQLite local / Turso libSQL) & Migrate dùng embed.FS
+        ├── db_test.go              # Unit test OpenDB, PRAGMA, idempotent migration, DSN builder
+        ├── storage.go              # Interface Storage (Add, Get, Update, Delete, List)
+        ├── sqlite_storage.go       # Triển khai SQLiteStorage (transaction, counter 999, Optimistic Locking, Filter VN)
+        ├── sqlite_storage_test.go  # Unit test đầy đủ 5 hàm trên SQLite cục bộ (t.TempDir)
+        ├── turso_test.go           # Test tích hợp trên Turso thật (tự t.Skip khi không có APP_TEST_DB_URL/TOKEN)
+        └── migrations/
+            └── 001_init.sql        # Khởi tạo bảng tasks, counters, users, sessions và index
 ```
 
 ## Chi tiết trách nhiệm các package đã xây dựng
@@ -53,3 +63,10 @@ todo-app/
 ### `.github/workflows/ci.yml`
 * Chạy tự động trên `ubuntu-latest` mỗi khi push hoặc mở Pull Request vào nhánh `main`.
 * Kiểm tra đủ 4 lớp chất lượng: định dạng code (`gofmt -l .`), phân tích tĩnh (`go vet ./...`), kiểm thử có phát hiện data race (`go test -v -race -cover ./...`), và quét lỗ hổng bảo mật (`govulncheck ./...`).
+
+### `internal/storage` *(hoàn thành code Phần 3)*
+* Cô lập duy nhất import của 2 driver (`modernc.org/sqlite` và `libsql-client-go`) trong `db.go` để dễ thay đổi về sau.
+* `OpenDB` tự chọn kết nối SQLite cục bộ (bật `foreign_keys`, `WAL`, `busy_timeout`, `SetMaxOpenConns(1)`) hoặc Turso cloud (không chạy PRAGMA cục bộ).
+* `Migrate` nhúng file SQL bằng `embed.FS` vào thẳng binary và chạy tuần tự trong transaction, ghi nhận vào bảng `schema_migrations`.
+* `Storage` interface tách biệt tầng nghiệp vụ (`service`) khỏi DB thật; `SQLiteStorage` triển khai 5 hàm CRUD với truy vấn tham số hóa `?`, transaction ACID cho bộ đếm `001..999`, Optimistic Locking (`version`), và lọc `Module` tiếng Việt có dấu trong Go.
+* `turso_test.go` xác minh migration và toàn bộ 5 hàm chạy đúng trên Turso cloud thật, đồng thời tự `t.Skip` khi chạy cục bộ/CI không có secret.
