@@ -31,35 +31,18 @@
         <span class="att-counter">{{len .Attachments}} tệp</span>
       </div>
       {{if .Attachments}}
-      <div class="att-gallery">{{- range .Attachments -}}{{- if .IsImage -}}
-        <div class="att-img-card">
-          <a class="att-img-preview" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="Bấm để phóng to ảnh">
-            <img src="/attachments/{{.ID}}" alt="{{.Filename}}" loading="lazy">
-            <span class="att-img-zoom-pill">Phóng to</span>
-          </a>
-          <div class="att-img-footer">
-            <div class="att-info">
-              <a class="att-name" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="{{.Filename}}">{{.Filename}}</a>
-              <div class="att-meta">
-                <span>{{.HumanSize}}</span>
-                {{if .UploadedBy}}
-                <span class="att-dot" aria-hidden="true">·</span>
-                <span>{{.UploadedBy}}</span>
-                {{end}}
-              </div>
-            </div>
-            <div class="att-card-actions">
-              <button type="button" class="att-action-btn" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}">Xem lớn</button>
-              <a class="att-action-btn att-action-primary" href="/attachments/{{.ID}}?download=1">Tải xuống</a>
-            </div>
-          </div>
-        </div>
-      {{- end -}}{{- end -}}</div>
-      <div class="att-grid att-doc-grid">{{- range .Attachments -}}{{- if not .IsImage -}}
+      <div class="att-grid">
+        {{range .Attachments}}
         <div class="att-card">
+          {{if .IsImage}}
+          <a class="att-icon {{attIconClass .FileBadge}}" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="Bấm để xem ảnh">{{.FileBadge}}</a>
+          {{else}}
           <span class="att-icon {{attIconClass .FileBadge}}" aria-hidden="true">{{.FileBadge}}</span>
+          {{end}}
           <div class="att-info">
-            {{if .IsPDF}}
+            {{if .IsImage}}
+            <a class="att-name" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="{{.Filename}}">{{.Filename}}</a>
+            {{else if .IsPDF}}
             <a class="att-name" href="/attachments/{{.ID}}" target="_blank" rel="noopener" title="{{.Filename}}">{{.Filename}}</a>
             {{else}}
             <a class="att-name" href="/attachments/{{.ID}}?download=1" title="{{.Filename}}">{{.Filename}}</a>
@@ -73,13 +56,16 @@
             </div>
           </div>
           <div class="att-card-actions">
-            {{if .IsPDF}}
+            {{if .IsImage}}
+            <button type="button" class="att-action-btn" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}">Xem</button>
+            {{else if .IsPDF}}
             <a class="att-action-btn" href="/attachments/{{.ID}}" target="_blank" rel="noopener">Xem</a>
             {{end}}
             <a class="att-action-btn att-action-primary" href="/attachments/{{.ID}}?download=1">Tải xuống</a>
           </div>
         </div>
-      {{- end -}}{{- end -}}</div>
+        {{end}}
+      </div>
       {{else}}
       <p class="empty-text att-empty">Chưa có tệp đính kèm.</p>
       {{end}}

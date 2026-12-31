@@ -74,9 +74,7 @@
         <div class="att-card" data-att-card="{{.ID}}">
           <input type="checkbox" class="sr-only att-remove-input" name="remove_attachment" value="{{.ID}}">
           {{if .IsImage}}
-          <a class="att-thumb-link" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="Bấm để phóng to ảnh">
-            <img class="att-thumb" src="/attachments/{{.ID}}" alt="{{.Filename}}" loading="lazy">
-          </a>
+          <a class="att-icon {{attIconClass .FileBadge}}" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="Bấm để xem ảnh">{{.FileBadge}}</a>
           {{else}}
           <span class="att-icon {{attIconClass .FileBadge}}" aria-hidden="true">{{.FileBadge}}</span>
           {{end}}
@@ -95,7 +93,9 @@
             </div>
           </div>
           <div class="att-card-actions">
-            {{if .IsPDF}}
+            {{if .IsImage}}
+            <button type="button" class="att-action-btn" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="Xem ảnh">Xem</button>
+            {{else if .IsPDF}}
             <a class="att-action-btn" href="/attachments/{{.ID}}" target="_blank" rel="noopener" title="Xem PDF">Xem</a>
             {{end}}
             <a class="att-action-btn" href="/attachments/{{.ID}}?download=1" title="Tải xuống">Tải</a>

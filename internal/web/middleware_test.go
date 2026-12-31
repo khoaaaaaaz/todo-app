@@ -188,12 +188,18 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 						t.Errorf("task_form.html thiếu trường bắt buộc %s", needle)
 					}
 				}
+				if strings.Contains(body, `<img class="att-thumb"`) || strings.Contains(body, `<img src="/attachments/`) {
+					t.Errorf("task_form.html chỉ nên hiển thị icon IMG gọn gàng, không hiển thị ảnh trực tiếp khi chưa bấm")
+				}
 			}
 			if tc.page == "task_detail.html" {
 				for _, needle := range []string{"Nguyễn Văn An", "Phòng Kế Toán", `data-lightbox-src="/attachments/att-img"`, `href="/attachments/att-pdf" target="_blank"`, `href="/attachments/att-xls?download=1"`, `id="att-lightbox"`, `id="att-lightbox-zoom"`} {
 					if !strings.Contains(body, needle) {
 						t.Errorf("task_detail.html thiếu thông tin %q", needle)
 					}
+				}
+				if strings.Contains(body, `<img src="/attachments/`) {
+					t.Errorf("task_detail.html chỉ nên hiển thị icon IMG gọn gàng, bấm vào mới mở ảnh trong Lightbox")
 				}
 			}
 			if tc.page == "dashboard.html" {

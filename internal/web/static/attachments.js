@@ -111,18 +111,14 @@
     card.className = "att-card att-card-pending";
 
     if (badge.isImage && blobURL) {
-      const link = document.createElement("a");
-      link.className = "att-thumb-link";
-      link.href = blobURL;
-      link.setAttribute("data-lightbox-src", blobURL);
-      link.setAttribute("data-lightbox-name", file.name);
-      link.title = "Bấm để phóng to ảnh";
-      const img = document.createElement("img");
-      img.className = "att-thumb";
-      img.src = blobURL;
-      img.alt = file.name;
-      link.appendChild(img);
-      card.appendChild(link);
+      const iconLink = document.createElement("a");
+      iconLink.className = "att-icon " + badge.cls;
+      iconLink.href = blobURL;
+      iconLink.setAttribute("data-lightbox-src", blobURL);
+      iconLink.setAttribute("data-lightbox-name", file.name);
+      iconLink.title = "Bấm để xem ảnh";
+      iconLink.textContent = badge.label;
+      card.appendChild(iconLink);
     } else {
       const icon = document.createElement("span");
       icon.className = "att-icon " + badge.cls;
@@ -159,6 +155,16 @@
 
     const actions = document.createElement("div");
     actions.className = "att-card-actions";
+    if (badge.isImage && blobURL) {
+      const viewBtn = document.createElement("button");
+      viewBtn.type = "button";
+      viewBtn.className = "att-action-btn";
+      viewBtn.setAttribute("data-lightbox-src", blobURL);
+      viewBtn.setAttribute("data-lightbox-name", file.name);
+      viewBtn.title = "Xem ảnh";
+      viewBtn.textContent = "Xem";
+      actions.appendChild(viewBtn);
+    }
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
     removeBtn.className = "att-remove-btn";

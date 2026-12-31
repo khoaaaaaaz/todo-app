@@ -93,7 +93,7 @@ todo-app/
         │   ├── lightbox.js         # Hộp thoại phóng to ảnh cỡ lớn + nút phóng to 100%
         │   ├── datepicker.js       # Bộ chọn lịch tiếng Việt (hiển thị DD / MM / YYYY, gửi YYYY-MM-DD)
         │   ├── style.css           # CSS lõi: biến màu, bố cục, topbar, nút, form, thanh lọc, bảng danh sách, chi tiết, đăng nhập, users
-        │   ├── components.css      # CSS thành phần tương tác: bộ chọn lịch, thẻ tệp Teams, thư viện ảnh, modal upload & Lightbox
+        │   ├── components.css      # CSS thành phần tương tác: bộ chọn lịch, thẻ tệp Teams gọn gàng, modal upload & Lightbox
         │   └── dashboard.css       # CSS trang Dashboard admin: thẻ KPI, thanh tiến độ thuần CSS, ma trận Module × Status
         └── templates/              # 10 template HTML (layout, login, tasks_list, detail, form, delete, password, users, dashboard, error)
 ```
