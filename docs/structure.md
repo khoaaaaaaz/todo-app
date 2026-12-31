@@ -145,6 +145,5 @@ todo-app/
 * Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt `default-src 'self'; img-src 'self' blob:`, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB` mặc định, `26 MiB` riêng cho multipart `/tasks` & `/tasks/{id}/edit`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
 * Hỗ trợ chế độ CLI `-create-admin` (đọc env vars không in/log mật khẩu) và `-backup <file>` (`VACUUM INTO` cho SQLite cục bộ).
 
-## Trạng thái hoàn thiện Phần 13 (`v2.0.0`, trên nhánh `v2` → `main`)
-* Đã hoàn thiện UI Business Task App (active nav, bảng danh sách gọn gàng ẩn cột `ID`, bộ chọn lịch tiếng Việt, thẻ đính kèm Microsoft Teams + modal upload Google Drive, Lightbox, Dashboard KPI + ma trận `Module × Status`) và phủ 100% test tự động theo `test_case_todo_app_v2.xlsx`.
-* Chờ kiểm thử thủ công cục bộ, chạy thử migration `002` trên bản sao lưu Turso (`V2-06`), sau đó merge `v2` → `main`, deploy thủ công lên Render và gắn tag **`v2.0.0`**.
+## Trạng thái hoàn thiện (`v2.0.0` — Live trên Render Free + Turso Singapore)
+* Đã hoàn thiện toàn bộ Phần 1 → 13 (Business Task App UI gọn gàng, ẩn cột `ID` trên bảng Danh sách, bộ chọn lịch tiếng Việt, thẻ đính kèm Microsoft Teams dạng icon + modal upload Google Drive + Lightbox, Dashboard KPI + ma trận `Module × Status`, tái cấu trúc mã nguồn gọn nhẹ) và triển khai chính thức tại `https://todo-maker.onrender.com` (tag **`v2.0.0`**).

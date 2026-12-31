@@ -5,9 +5,9 @@
 ## Tính năng chính
 
 * **Phiên bản `v1.0.0` (đã hoàn thành & deploy):** Đăng nhập bảo mật (PBKDF2-SHA256 600.000 vòng, rate-limit theo IP/username chống giả mạo proxy, phiên `JOIN users`), phân quyền 3 vai trò, CRUD công việc + Optimistic Locking (`409`), bộ lọc tiếng Việt có dấu, cập nhật trực tiếp SSE không cần F5, flash cookie 1 lần, xuất `.xlsx` thuần Go, `/healthz`, `-create-admin`, `-backup`, Docker multi-stage lên Render Free + Turso Free.
-* **Phiên bản `v2.0.0` (đã hoàn thành code & test tự động trên nhánh `v2`, sẵn sàng kiểm thử cục bộ & deploy):**
-  1. Bổ sung trường **`Người yêu cầu`** và **`Phòng ban`** hiển thị ngay cạnh cột `Date` (web 10 cột kèm thẻ phòng ban & bộ lọc tiếng Việt, xuất Excel `.xlsx` đủ 10 cột `A`..`J`).
-  2. Hỗ trợ **`File đính kèm`** kiểu Microsoft Teams trên cả form Thêm & Sửa (kéo-thả, cộng dồn qua `DataTransfer`, tối đa **5 MiB/tệp**, tối đa **5 tệp/việc**; định dạng **PDF, DOC/DOCX, XLS/XLSX, PNG, JPEG** kiểm tra magic bytes; lưu nguyên tử cùng việc trong 1 transaction vào bảng `task_attachments`; **ảnh xem Lightbox & PDF xem trực tiếp**, **Word/Excel tải xuống**, mọi tệp đều có nút tải xuống; nút `×` đánh dấu xóa có hoàn tác trên trang Sửa).
+* **Phiên bản `v2.0.0` (đã hoàn thành & deploy):**
+  1. Bổ sung trường **`Người yêu cầu`** và **`Phòng ban`** hiển thị ngay cạnh cột `Date` (bảng web gọn gàng ẩn cột `ID` kèm bộ chọn lịch tiếng Việt & bộ lọc tiếng Việt, xuất Excel `.xlsx` đủ 10 cột `A`..`J`).
+  2. Hỗ trợ **`File đính kèm`** kiểu Microsoft Teams trên cả form Thêm & Sửa (nút **Thêm tệp** mở modal kéo-thả kiểu Google Drive, cộng dồn qua `DataTransfer`, tối đa **5 MiB/tệp**, tối đa **5 tệp/việc**; định dạng **PDF, DOC/DOCX, XLS/XLSX, PNG, JPEG** kiểm tra magic bytes; lưu nguyên tử cùng việc trong 1 transaction vào bảng `task_attachments`; mọi tệp hiển thị dạng thẻ icon gọn gàng, bấm vào **ảnh mở Lightbox phóng to & PDF xem trực tiếp**, **Word/Excel tải xuống**, mọi tệp đều có nút tải xuống; nút `×` đánh dấu xóa có hoàn tác trên trang Sửa).
   3. **Dashboard thống kê dành riêng cho `admin`** (`/admin/dashboard`): 5 thẻ KPI tóm tắt, biểu đồ thanh thuần CSS theo `Status` và bảng ma trận `Module × Status` liên kết lọc thẳng sang `/tasks`.
 
 ## Công nghệ sử dụng

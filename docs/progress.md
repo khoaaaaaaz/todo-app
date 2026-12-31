@@ -25,7 +25,7 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 10** | Thêm trường `Người yêu cầu` & `Phòng ban` (cạnh cột `Date`) | **Hoàn thành** | Nhánh `v2`: Xong Bước 10.1 (Model, Migration `002`, Storage, Service) & Bước 10.2 (Web 10 cột + lọc + Export `.xlsx` 10 cột) |
 | **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Hoàn thành** | Nhánh `v2`: Xong **11.1** (Model/Validator + lưu nguyên tử 1-tx + Turso 5 MiB PASS 5.83s), **11.2** (Service RBAC + `26 MiB` multipart + timeout + `GET /attachments/{id}`), & **11.3** (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
 | **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Hoàn thành** | Nhánh `v2`: Xong **12.1** (`DashboardStats` + Service RBAC) & **12.2** (`/admin/dashboard` KPI, thanh tiến độ thuần CSS, ma trận `Module × Status` + `httptest`) |
-| **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Đang làm (xong code & test tự động)** | Hoàn thiện UI Business Task App + đủ 100% test tự động từ `test_case_todo_app_v2.xlsx`; chờ test thủ công local, dump/restore Turso + test migration `002`, merge `v2` → `main`, deploy thủ công & tag `v2.0.0` |
+| **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Hoàn thành** | Đã test migration `002` trên bản sao Turso (`V2-06`), merge PR `#9` (`v2` → `main`), deploy thủ công lên Render Free + Turso Singapore và kiểm chứng live (`V2-07`, `FILE-06`, `V2-08`); gắn tag `v2.0.0` |
 
 ---
 
@@ -153,13 +153,12 @@ Cập nhật sau mỗi bước hoàn thành.
   * Bổ sung kiểm thử `dashboard.html` trong `middleware_test.go` và `TestWeb_AdminDashboardAccessAndStats` trong `server_test.go` (`303` chưa đăng nhập, `403` cho `viewer`/`member`, `200` + số liệu & link lọc cho `admin`).
 * **GitHub Checkpoint:** Đã commit + push trọn gói Phần 12 lên nhánh `v2` (`90d1442`) và CI xanh.
 
-### Phần 13: Hoàn thiện Business Task App & Chuẩn bị Deploy `v2.0.0` — Đang thực hiện
-* **Bước 13.1 — Tinh chỉnh UI Business Task App & Phủ 100% Test Case tự động `v2` (Hoàn thành):**
+### Phần 13: Hoàn thiện Business Task App & Deploy `v2.0.0` — Hoàn thành
+* **Bước 13.1 — Tinh chỉnh UI Business Task App, Refactor & Phủ 100% Test Case tự động `v2` (Hoàn thành):**
   * Tinh chỉnh giao diện kiểu Todoist/ClickUp + Google Drive trong `layout.html`, `tasks_list.html`, `task_form.html`, `task_detail.html`, `dashboard.html`, `templates.go`, `handlers*.go`, `static/*.js`, `static/*.css`: highlight tab đang mở (`.nav-link-active`), thay icon tệp gọn đẹp, thu gọn nút **Thêm tệp** trong form và mở hộp thoại kéo-thả giữa màn hình kiểu Google Drive (`#att-upload-modal`), bộ chọn lịch tiếng Việt `DD / MM / YYYY` (`datepicker.js`), hiển thị mọi tệp đính kèm kể cả ảnh dưới dạng thẻ icon gọn gàng (`IMG`/`PDF`/`DOC`/`XLS`, bấm vào mới mở Lightbox cỡ lớn `1320px/95vw` kèm nút zoom `100%`), tinh gọn bảng Danh sách (ẩn cột `ID` trên bảng web — vẫn giữ trong trang Chi tiết & Excel 10 cột, bỏ khung màu thừa và giảm đậm để dễ đọc) không bị cắt ngang trên Full HD, bỏ dòng phụ thừa trên Dashboard, và vá bố cục responsive cho điện thoại.
   * Tái cấu trúc mã nguồn (Refactor) cho dễ đọc và dễ bảo trì: tách `app.js` (845 dòng) → 4 module JS độc lập (`app.js`, `attachments.js`, `lightbox.js`, `datepicker.js`); tách `style.css` (2.263 dòng) → 3 stylesheet (`style.css`, `components.css`, `dashboard.css`); tách `internal/web/handlers.go` (868 dòng) → 5 file theo nghiệp vụ (`handlers.go`, `handlers_auth.go`, `handlers_tasks.go`, `handlers_attachments.go`, `handlers_admin.go`, gom trùng lặp `taskFromValues` & `readMultipartAttachments`); tách `internal/auth/auth.go` (681 dòng) → `auth.go` + `users.go` (gom trùng lặp `ensureNotLastActiveAdminTx`). Toàn bộ file Go và JS không còn file nào vượt 360 dòng.
   * Rà soát toàn bộ 42 test case `v2` trong `test_case_todo_app_v2.xlsx` và bổ sung đủ 100% test tự động + vá kiểm toán tổng thể (chuyển `README.md` về UTF-8 không BOM, kiểm tra `CanModify` trước khi đọc multipart 26 MiB, chia lô `CountAttachmentsByTask` tối đa 200 ID, giữ đồng bộ `DataTransfer` khi bấm Cancel & khóa nút Lưu khi đang upload).
-  * Cập nhật `README.md`, `docs/progress.md`, `docs/structure.md`.
-* **Bước tiếp theo (trước khi merge `v2` → `main` & deploy Render):**
-  1. Kiểm thử thủ công cục bộ (`go run ./cmd/server`) toàn bộ các mục `"Thủ công"` (`FLD-04`, `FILE-09..11`, `FILE-13..14`, `DASH-07..08`, `V2-02..03`, `V2-05`) và `docker build` (`BLD-04`).
-  2. Sao lưu Turso production (`turso db shell <db> .dump`), khôi phục vào DB thử nghiệm và chạy thử migration `002` (`V2-06`).
-  3. Sau khi tất cả đạt, mở PR merge `v2` → `main`, deploy thủ công lên Render, kiểm chứng `FILE-06`, `V2-07`, `V2-08` và gắn tag **`v2.0.0`**.
+* **Bước 13.2 — Nâng cấp Turso, Merge & Deploy `v2.0.0` (Hoàn thành):**
+  * Chạy thử migration `002` trên bản sao `todo-prod` ở Turso (`V2-06`): giữ nguyên 100% dữ liệu `v1.0.0`, không mất công việc hay tài khoản cũ.
+  * Merge PR `#9` (`v2` → `main`), CI xanh, triển khai thủ công lên Render Free (`https://todo-maker.onrender.com`) + Turso Singapore (`todo-prod`) và kiểm chứng trực tiếp (`V2-07`, `FILE-06`, `V2-08`).
+* **GitHub Checkpoint:** Cập nhật `README.md`, `docs/progress.md`, `docs/structure.md` trên `main` và gắn tag phát hành chính thức **`v2.0.0`**.
