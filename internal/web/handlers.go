@@ -68,14 +68,30 @@ func (s *Server) popFlash(w http.ResponseWriter, r *http.Request) string {
 	return flashMessages[c.Value]
 }
 
+func activeNavForPath(p string) string {
+	switch {
+	case strings.HasPrefix(p, "/admin/dashboard"):
+		return "dashboard"
+	case strings.HasPrefix(p, "/admin/users"):
+		return "users"
+	case strings.HasPrefix(p, "/account/password"):
+		return "password"
+	case strings.HasPrefix(p, "/tasks"):
+		return "tasks"
+	default:
+		return ""
+	}
+}
+
 func (s *Server) basePage(w http.ResponseWriter, r *http.Request, title string, compact bool) pageBase {
 	u, ok := currentUser(r.Context())
 	return pageBase{
-		Title:   title,
-		User:    u,
-		HasUser: ok,
-		Compact: compact,
-		Flash:   s.popFlash(w, r),
+		Title:     title,
+		ActiveNav: activeNavForPath(r.URL.Path),
+		User:      u,
+		HasUser:   ok,
+		Compact:   compact,
+		Flash:     s.popFlash(w, r),
 	}
 }
 

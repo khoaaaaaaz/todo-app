@@ -25,7 +25,7 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 10** | Thêm trường `Người yêu cầu` & `Phòng ban` (cạnh cột `Date`) | **Hoàn thành** | Nhánh `v2`: Xong Bước 10.1 (Model, Migration `002`, Storage, Service) & Bước 10.2 (Web 10 cột + lọc + Export `.xlsx` 10 cột) |
 | **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Hoàn thành** | Nhánh `v2`: Xong **11.1** (Model/Validator + lưu nguyên tử 1-tx + Turso 5 MiB PASS 5.83s), **11.2** (Service RBAC + `26 MiB` multipart + timeout + `GET /attachments/{id}`), & **11.3** (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
 | **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Hoàn thành** | Nhánh `v2`: Xong **12.1** (`DashboardStats` + Service RBAC) & **12.2** (`/admin/dashboard` KPI, thanh tiến độ thuần CSS, ma trận `Module × Status` + `httptest`) |
-| **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Chưa làm** | Hoàn thiện thẩm mỹ kiểu Todoist/ClickUp, dump/restore Turso + test migration `002` trước, merge `v2` → `main`, deploy thủ công & tag `v2.0.0` |
+| **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Đang làm (xong code & test tự động)** | Hoàn thiện UI Business Task App + đủ 100% test tự động từ `test_case_todo_app_v2.xlsx`; chờ test thủ công local, dump/restore Turso + test migration `002`, merge `v2` → `main`, deploy thủ công & tag `v2.0.0` |
 
 ---
 
@@ -151,4 +151,14 @@ Cập nhật sau mỗi bước hoàn thành.
   * Đăng ký route `GET /admin/dashboard` bọc `withAdmin` trong `internal/web/server.go`, thêm `handleDashboard` trong `handlers.go`, thêm helper `queryEscape`/`formatPct` trong `templates.go` và liên kết **Dashboard** chỉ hiển thị cho `admin` trên `layout.html`.
   * Tạo `internal/web/templates/dashboard.html` & kiểu dáng trong `style.css`: hàng 5 thẻ KPI tóm tắt, khối phân bổ theo `Status` dùng `<progress>` thuần CSS (0 inline style, tuân thủ CSP chặt), và bảng ma trận **`Module × Status`** (bấm Module hoặc từng ô số liệu lọc thẳng sang `/tasks?...`).
   * Bổ sung kiểm thử `dashboard.html` trong `middleware_test.go` và `TestWeb_AdminDashboardAccessAndStats` trong `server_test.go` (`303` chưa đăng nhập, `403` cho `viewer`/`member`, `200` + số liệu & link lọc cho `admin`).
-* **GitHub Checkpoint:** Commit + push trọn gói Phần 12 lên nhánh `v2` và xác nhận GitHub Actions CI xanh trước khi sang Phần 13 (Hoàn thiện UI Business Task App, dump/restore Turso + test migration `002`, merge `v2` → `main` & deploy `v2.0.0`).
+* **GitHub Checkpoint:** Đã commit + push trọn gói Phần 12 lên nhánh `v2` (`90d1442`) và CI xanh.
+
+### Phần 13: Hoàn thiện Business Task App & Chuẩn bị Deploy `v2.0.0` — Đang thực hiện
+* **Bước 13.1 — Tinh chỉnh UI Business Task App & Phủ 100% Test Case tự động `v2` (Hoàn thành):**
+  * Tinh chỉnh giao diện kiểu Todoist/ClickUp trong `layout.html`, `tasks_list.html`, `templates.go`, `handlers.go`, `style.css`: highlight tab đang mở trên thanh điều hướng (`.nav-link-active`), hiển thị `Phòng ban` dạng thẻ `.dept-chip`, căn chỉnh độ rộng 10 cột gọn gàng trên cả desktop lẫn điện thoại.
+  * Rà soát toàn bộ 42 test case `v2` trong `test_case_todo_app_v2.xlsx` và bổ sung đủ 100% test tự động còn thiếu (`FILE-01` đủ 7 định dạng qua HTTP, `FILE-02` đúng 5 MiB qua HTTP, `FILE-03` tệp rỗng, `FILE-04` EXE→`.pdf` & `.svg`, `FILE-05` 5 tệp + chặn tệp thứ 6, `FILE-07` hỗn hợp rollback, `FILE-12` cập nhật `version` & `UpdatedDate`, `FILE-15` tên tiếng Việt có dấu ngoặc kép, `FILE-18` member thêm file việc người khác bị 403, `FILE-19` xóa chéo `remove_attachment` bị 400, `FILE-20` xóa task cascade 404 qua HTTP, `DASH-05` Dashboard 0 việc không `NaN`, `V2-04` giới hạn thật `1 MiB` & `26 MiB` trong `cmd/server/main_test.go`).
+  * Cập nhật `README.md`, `docs/progress.md`, `docs/structure.md`.
+* **Bước tiếp theo (trước khi merge `v2` → `main` & deploy Render):**
+  1. Kiểm thử thủ công cục bộ (`go run ./cmd/server`) toàn bộ các mục `"Thủ công"` (`FLD-04`, `FILE-09..11`, `FILE-13..14`, `DASH-07..08`, `V2-02..03`, `V2-05`) và `docker build` (`BLD-04`).
+  2. Sao lưu Turso production (`turso db shell <db> .dump`), khôi phục vào DB thử nghiệm và chạy thử migration `002` (`V2-06`).
+  3. Sau khi tất cả đạt, mở PR merge `v2` → `main`, deploy thủ công lên Render, kiểm chứng `FILE-06`, `V2-07`, `V2-08` và gắn tag **`v2.0.0`**.

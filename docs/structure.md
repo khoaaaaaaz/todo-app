@@ -135,6 +135,6 @@ todo-app/
 * Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt `default-src 'self'; img-src 'self' blob:`, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB` mặc định, `26 MiB` riêng cho multipart `/tasks` & `/tasks/{id}/edit`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
 * Hỗ trợ chế độ CLI `-create-admin` (đọc env vars không in/log mật khẩu) và `-backup <file>` (`VACUUM INTO` cho SQLite cục bộ).
 
-## Thành phần dự kiến hoàn thiện ở Phần 13 (`v2.0.0`, trên nhánh `v2` → `main`)
-* Tinh chỉnh giao diện Business Task App (Todoist/ClickUp) và tối ưu hiển thị bảng 10 cột + Dashboard trên desktop & điện thoại.
-* Chạy đầy đủ kiểm thử cục bộ, `TestTursoIntegration`, `docker build`, sao lưu & khôi phục thử DB Turso chạy migration `002` trước, sau đó merge `v2` → `main`, deploy thủ công và gắn tag **`v2.0.0`**.
+## Trạng thái hoàn thiện Phần 13 (`v2.0.0`, trên nhánh `v2` → `main`)
+* Đã hoàn thiện UI Business Task App (active nav, thẻ phòng ban `.dept-chip`, bảng 10 cột, thẻ đính kèm Microsoft Teams, Lightbox, Dashboard KPI + ma trận `Module × Status`) và phủ 100% test tự động theo `test_case_todo_app_v2.xlsx`.
+* Chờ kiểm thử thủ công cục bộ, chạy thử migration `002` trên bản sao lưu Turso (`V2-06`), sau đó merge `v2` → `main`, deploy thủ công lên Render và gắn tag **`v2.0.0`**.

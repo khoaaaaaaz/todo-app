@@ -87,9 +87,9 @@
         <tr>
           <td class="mono"><a class="id-link" href="/tasks/{{.ID}}">{{.ID}}</a></td>
           <td class="mono">{{.Date}}</td>
-          <td>{{.Requester}}</td>
-          <td>{{.Department}}</td>
-          <td>{{.Module}}</td>
+          <td class="cell-requester">{{if .Requester}}{{.Requester}}{{else}}<span class="empty-text">—</span>{{end}}</td>
+          <td class="cell-dept">{{if .Department}}<span class="dept-chip">{{.Department}}</span>{{else}}<span class="empty-text">—</span>{{end}}</td>
+          <td class="cell-module">{{if .Module}}{{.Module}}{{else}}<span class="empty-text">—</span>{{end}}</td>
           <td class="cell-summary">
             <a href="/tasks/{{.ID}}">{{.Summary}}</a>
             {{$attCount := index $.AttachmentCounts .ID}}

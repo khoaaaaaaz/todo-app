@@ -32,12 +32,13 @@ var templatePages = []string{
 }
 
 type pageBase struct {
-	Title   string
-	User    model.User
-	HasUser bool
-	Compact bool
-	Flash   string
-	Error   string
+	Title     string
+	ActiveNav string
+	User      model.User
+	HasUser   bool
+	Compact   bool
+	Flash     string
+	Error     string
 }
 
 type loginPageData struct {

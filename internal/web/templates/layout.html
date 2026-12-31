@@ -17,12 +17,12 @@
         Todo App
       </a>
       <nav class="nav">
-        <a class="nav-link" href="/tasks">Danh sách</a>
+        <a class="nav-link{{if eq .ActiveNav "tasks"}} nav-link-active{{end}}" href="/tasks">Danh sách</a>
         {{if canManageUsers .User}}
-        <a class="nav-link" href="/admin/dashboard">Dashboard</a>
-        <a class="nav-link" href="/admin/users">Quản lý người dùng</a>
+        <a class="nav-link{{if eq .ActiveNav "dashboard"}} nav-link-active{{end}}" href="/admin/dashboard">Dashboard</a>
+        <a class="nav-link{{if eq .ActiveNav "users"}} nav-link-active{{end}}" href="/admin/users">Quản lý người dùng</a>
         {{end}}
-        <a class="nav-link" href="/account/password">Đổi mật khẩu</a>
+        <a class="nav-link{{if eq .ActiveNav "password"}} nav-link-active{{end}}" href="/account/password">Đổi mật khẩu</a>
         <span class="nav-divider" aria-hidden="true"></span>
         <span class="user-pill">
           <span class="avatar" aria-hidden="true">{{initial .User.Username}}</span>

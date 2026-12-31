@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -266,6 +267,88 @@ func TestMaxBodyBytesMiddleware_UploadRouteLimitAndSSEWithServerTimeouts(t *test
 		t.Errorf("SSE không nhận được ': connected': %q, err=%v", string(buf[:n]), err)
 	}
 	webSrv.Close()
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'a'
+	}
+	return len(p), nil
+}
+
+func TestMaxBodyBytesMiddleware_ProductionLimits1MiBAnd26MiB(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "prod_limits.db")
+	db, err := storage.OpenDB(ctx, config.Config{DBPath: dbPath})
+	if err != nil {
+		t.Fatalf("OpenDB() lỗi = %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	authSvc := auth.NewService(db, auth.Options{})
+	t.Setenv("APP_ADMIN_USERNAME", "boss")
+	t.Setenv("APP_ADMIN_PASSWORD", "BossPass123")
+	if _, err := authSvc.CreateAdminFromEnv(ctx); err != nil {
+		t.Fatalf("CreateAdminFromEnv() lỗi = %v", err)
+	}
+	tok, _, err := authSvc.Login(ctx, "127.0.0.1", "boss", "BossPass123")
+	if err != nil {
+		t.Fatalf("Login() lỗi = %v", err)
+	}
+	cookie := authSvc.NewSessionCookie(tok)
+
+	webSrv, err := web.NewServer(web.Options{
+		TaskService: service.NewTaskService(storage.NewSQLiteStorage(db), nil, nil),
+		AuthService: authSvc,
+	})
+	if err != nil {
+		t.Fatalf("NewServer() lỗi = %v", err)
+	}
+	defer webSrv.Close()
+
+	// Dùng đúng hằng số production: 1 MiB mặc định và 26 MiB cho multipart /tasks.
+	root := buildRootHandler(db, webSrv, nil, defaultMaxBodyBytes)
+
+	// V2-04 (1): Gửi >1 MiB vào route thường (/login) -> 413
+	over1MiB := io.MultiReader(strings.NewReader("username=boss&password="), io.LimitReader(zeroReader{}, defaultMaxBodyBytes+1024))
+	reqLogin := httptest.NewRequest(http.MethodPost, "http://example.com/login", over1MiB)
+	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqLogin.Header.Set("Sec-Fetch-Site", "same-origin")
+	reqLogin.Header.Set("Origin", "http://example.com")
+	recLogin := httptest.NewRecorder()
+	root.ServeHTTP(recLogin, reqLogin)
+	if recLogin.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("V2-04 (>1 MiB tới /login) status = %d; mong muốn 413", recLogin.Code)
+	}
+
+	// V2-04 (2): Gửi >26 MiB multipart tới /tasks -> 413
+	boundary := "v2testboundary"
+	prefix := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"attachments\"; filename=\"huge.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\n"
+	suffix := "\r\n--" + boundary + "--\r\n"
+	over26MiB := io.MultiReader(
+		strings.NewReader(prefix),
+		io.LimitReader(zeroReader{}, uploadMaxBodyBytes+1024),
+		strings.NewReader(suffix),
+	)
+	reqUpload := httptest.NewRequest(http.MethodPost, "http://example.com/tasks", over26MiB)
+	reqUpload.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
+	reqUpload.Header.Set("Sec-Fetch-Site", "same-origin")
+	reqUpload.Header.Set("Origin", "http://example.com")
+	reqUpload.AddCookie(cookie)
+	recUpload := httptest.NewRecorder()
+	root.ServeHTTP(recUpload, reqUpload)
+	if recUpload.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("V2-04 (>26 MiB multipart tới /tasks) status = %d; mong muốn 413", recUpload.Code)
+	}
+
+	// Server vẫn khỏe và phục vụ bình thường sau khi chặn cả hai request quá lớn
+	recHealth := httptest.NewRecorder()
+	root.ServeHTTP(recHealth, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if recHealth.Code != http.StatusOK {
+		t.Errorf("GET /healthz sau khi chặn 413 status = %d; mong muốn 200", recHealth.Code)
+	}
 }
 
 func TestNewHTTPServer_HasAllTimeouts(t *testing.T) {
