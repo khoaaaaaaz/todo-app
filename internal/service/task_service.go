@@ -26,10 +26,11 @@ func loadVietnamLocation() *time.Location {
 // TaskService điều phối quy tắc nghiệp vụ, phân quyền, múi giờ Việt Nam và audit log cho công việc.
 // Tuyệt đối không lưu actor làm field của struct để an toàn khi phục vụ nhiều request đồng thời.
 type TaskService struct {
-	store    storage.Storage
-	attStore storage.AttachmentStorage
-	now      func() time.Time
-	logger   *slog.Logger
+	store           storage.Storage
+	attStore        storage.AttachmentStorage
+	listCountsStore storage.TaskListWithCountsStorage
+	now             func() time.Time
+	logger          *slog.Logger
 }
 
 // NewTaskService khởi tạo TaskService với Dependency Injection.
@@ -45,11 +46,13 @@ func NewTaskService(store storage.Storage, now func() time.Time, logger *slog.Lo
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	attStore, _ := store.(storage.AttachmentStorage)
+	listCountsStore, _ := store.(storage.TaskListWithCountsStorage)
 	return &TaskService{
-		store:    store,
-		attStore: attStore,
-		now:      now,
-		logger:   logger,
+		store:           store,
+		attStore:        attStore,
+		listCountsStore: listCountsStore,
+		now:             now,
+		logger:          logger,
 	}
 }
 
@@ -180,6 +183,36 @@ func (s *TaskService) List(ctx context.Context, actor model.User, f model.Filter
 		return nil, err
 	}
 	return s.store.List(ctx, f)
+}
+
+// ListWithAttachmentCounts trả danh sách công việc kèm số lượng tệp đính kèm của từng việc.
+// Tận dụng đường dẫn 1 truy vấn SQL duy nhất khi Storage hỗ trợ để giảm độ trễ mạng trên Turso.
+func (s *TaskService) ListWithAttachmentCounts(ctx context.Context, actor model.User, f model.Filter) ([]model.Task, map[string]int, error) {
+	if !canRead(actor) {
+		return nil, nil, model.ErrForbidden
+	}
+	if err := f.Validate(); err != nil {
+		return nil, nil, err
+	}
+	if s.listCountsStore != nil {
+		return s.listCountsStore.ListWithAttachmentCounts(ctx, f)
+	}
+	tasks, err := s.store.List(ctx, f)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(tasks) == 0 || s.attStore == nil {
+		return tasks, map[string]int{}, nil
+	}
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	counts, err := s.attStore.CountAttachmentsByTask(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tasks, counts, nil
 }
 
 // Update kiểm tra quyền dựa trên bản ghi hiện có trong Storage, giữ nguyên ID và CreatedBy,

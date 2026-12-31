@@ -1263,3 +1263,48 @@ func TestWeb_V2AttachmentEdgeCases(t *testing.T) {
 		t.Errorf("FILE-20 sau khi xóa task, mở link attachment cũ phải trả 404, nhận %d", recCascade.Code)
 	}
 }
+
+func TestWeb_StaticAssetImmutableCacheAndETag304(t *testing.T) {
+	env := setupTestWebEnv(t, nil)
+	ver := env.server.renderer.staticVersion
+	if len(ver) != 8 {
+		t.Fatalf("staticVersion = %q; mong muốn chuỗi hex 8 ký tự", ver)
+	}
+
+	// 1. Trang HTML phải gắn ?v=<hash> vào link CSS
+	recLogin := doGet(env.server, "/login", nil)
+	if !strings.Contains(recLogin.Body.String(), `/static/style.css?v=`+ver) {
+		t.Errorf("trang /login thiếu ?v=%s trên link /static/style.css", ver)
+	}
+
+	// 2. Request đúng ?v=<hash> nhận Cache-Control immutable + ETag
+	recAsset := doGet(env.server, "/static/style.css?v="+ver, nil)
+	if recAsset.Code != http.StatusOK {
+		t.Fatalf("GET /static/style.css?v=%s status = %d; mong muốn 200", ver, recAsset.Code)
+	}
+	if cc := recAsset.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("Cache-Control = %q; mong muốn có immutable", cc)
+	}
+	etag := recAsset.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("thiếu header ETag trên tài nguyên tĩnh")
+	}
+
+	// 3. Gửi lại kèm If-None-Match khớp ETag -> 304 Not Modified
+	req304 := httptest.NewRequest(http.MethodGet, "/static/style.css?v="+ver, nil)
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	env.server.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Errorf("If-None-Match khớp phải trả 304, nhận %d", rec304.Code)
+	}
+
+	// 4. Tệp không tồn tại vẫn trả 404 kể cả khi gửi kèm If-None-Match
+	req404 := httptest.NewRequest(http.MethodGet, "/static/not-found.css", nil)
+	req404.Header.Set("If-None-Match", etag)
+	rec404 := httptest.NewRecorder()
+	env.server.ServeHTTP(rec404, req404)
+	if rec404.Code != http.StatusNotFound {
+		t.Errorf("tệp tĩnh không tồn tại phải trả 404, nhận %d", rec404.Code)
+	}
+}

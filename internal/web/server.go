@@ -3,8 +3,11 @@ package web
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 
 	"todo-app/internal/auth"
 	"todo-app/internal/export"
@@ -99,8 +102,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		return requireAuth(s.auth, requireAdmin(s.renderError, h))
 	}
 
-	// Tài nguyên tĩnh nhúng trong binary (/static/style.css)
-	mux.Handle("GET /static/", http.FileServerFS(staticFS))
+	// Tài nguyên tĩnh nhúng trong binary (/static/*) kèm ETag và Cache-Control immutable theo ?v=<hash>
+	mux.Handle("GET /static/", s.staticHandler())
 
 	// Trang chủ & xác thực
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -137,4 +140,34 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /admin/users/{username}/role", withAdmin(s.handleUpdateUserRole))
 	mux.Handle("POST /admin/users/{username}/status", withAdmin(s.handleUpdateUserStatus))
 	mux.Handle("POST /admin/users/{username}/reset-password", withAdmin(s.handleResetUserPassword))
+}
+
+func (s *Server) staticHandler() http.Handler {
+	fileServer := http.FileServerFS(staticFS)
+	ver := s.renderer.staticVersion
+	etag := `"` + ver + `"`
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		relPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		info, err := fs.Stat(staticFS, relPath)
+		if err != nil || info.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+
+		if ver != "" {
+			w.Header().Set("ETag", etag)
+			if r.URL.Query().Get("v") == ver {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				w.Header().Set("Cache-Control", "public, max-age=3600")
+			}
+			if match := strings.TrimSpace(r.Header.Get("If-None-Match")); match != "" && (match == etag || match == "W/"+etag) {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+
+		fileServer.ServeHTTP(w, r)
+	})
 }

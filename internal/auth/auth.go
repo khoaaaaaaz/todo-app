@@ -10,14 +10,17 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"todo-app/internal/model"
 )
 
 const (
-	SessionCookieName = "todo_session"
-	DefaultSessionTTL = 7 * 24 * time.Hour
+	SessionCookieName      = "todo_session"
+	DefaultSessionTTL      = 7 * 24 * time.Hour
+	DefaultSessionCacheTTL = 15 * time.Second
+	maxSessionCacheEntries = 2048
 
 	// Giá trị băm giả hợp lệ (32 byte hash, 16 byte salt) dùng khi username không tồn tại
 	// để thời gian phản hồi ngang bằng với sai mật khẩu, chống dò tài khoản theo thời gian.
@@ -36,31 +39,49 @@ var (
 
 // Options cấu hình cho dịch vụ xác thực & quản lý người dùng.
 type Options struct {
-	SessionTTL   time.Duration
-	SecureCookie bool
-	Limiter      *LoginLimiter
-	Now          func() time.Time
-	Logger       *slog.Logger
+	SessionTTL      time.Duration
+	SessionCacheTTL time.Duration // <= 0 dùng DefaultSessionCacheTTL (15s); đặt < 0 để tắt bộ đệm phiên
+	SecureCookie    bool
+	Limiter         *LoginLimiter
+	Now             func() time.Time
+	Logger          *slog.Logger
 
 	// iterations dùng nội bộ trong Unit Test để chạy nhanh; mặc định luôn là DefaultPBKDF2Iterations (600.000).
 	iterations int
 }
 
+type cachedSession struct {
+	user        model.User
+	expiresAt   int64
+	cachedUntil time.Time
+}
+
 // Service xử lý đăng nhập, xác thực phiên (JOIN sessions + users) và quản lý người dùng.
 type Service struct {
-	db           *sql.DB
-	sessionTTL   time.Duration
-	secureCookie bool
-	limiter      *LoginLimiter
-	now          func() time.Time
-	logger       *slog.Logger
-	iterations   int
+	db              *sql.DB
+	sessionTTL      time.Duration
+	sessionCacheTTL time.Duration
+	secureCookie    bool
+	limiter         *LoginLimiter
+	now             func() time.Time
+	logger          *slog.Logger
+	iterations      int
+
+	cacheMu      sync.RWMutex
+	sessionCache map[string]cachedSession
+	cacheEpoch   uint64
 }
 
 // NewService khởi tạo auth.Service gắn với kết nối *sql.DB (SQLite cục bộ hoặc Turso).
 func NewService(db *sql.DB, opts Options) *Service {
 	if opts.SessionTTL <= 0 {
 		opts.SessionTTL = DefaultSessionTTL
+	}
+	cacheTTL := opts.SessionCacheTTL
+	if cacheTTL == 0 {
+		cacheTTL = DefaultSessionCacheTTL
+	} else if cacheTTL < 0 {
+		cacheTTL = 0
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -76,14 +97,83 @@ func NewService(db *sql.DB, opts Options) *Service {
 	}
 
 	return &Service{
-		db:           db,
-		sessionTTL:   opts.SessionTTL,
-		secureCookie: opts.SecureCookie,
-		limiter:      opts.Limiter,
-		now:          opts.Now,
-		logger:       opts.Logger,
-		iterations:   opts.iterations,
+		db:              db,
+		sessionTTL:      opts.SessionTTL,
+		sessionCacheTTL: cacheTTL,
+		secureCookie:    opts.SecureCookie,
+		limiter:         opts.Limiter,
+		now:             opts.Now,
+		logger:          opts.Logger,
+		iterations:      opts.iterations,
+		sessionCache:    make(map[string]cachedSession),
 	}
+}
+
+func (s *Service) readCachedSession(tokenHash string, now time.Time) (model.User, bool, uint64) {
+	if s.sessionCacheTTL <= 0 {
+		return model.User{}, false, 0
+	}
+	s.cacheMu.RLock()
+	epoch := s.cacheEpoch
+	entry, ok := s.sessionCache[tokenHash]
+	s.cacheMu.RUnlock()
+	if !ok {
+		return model.User{}, false, epoch
+	}
+	if !now.Before(entry.cachedUntil) || entry.expiresAt <= now.Unix() {
+		return model.User{}, false, epoch
+	}
+	return entry.user, true, epoch
+}
+
+func (s *Service) storeCachedSession(tokenHash string, user model.User, expiresAt int64, expectedEpoch uint64, checkEpoch bool) {
+	if s.sessionCacheTTL <= 0 {
+		return
+	}
+	now := s.now()
+	if expiresAt <= now.Unix() {
+		return
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if checkEpoch && s.cacheEpoch != expectedEpoch {
+		return
+	}
+	if len(s.sessionCache) >= maxSessionCacheEntries {
+		nowUnix := now.Unix()
+		for k, v := range s.sessionCache {
+			if !now.Before(v.cachedUntil) || v.expiresAt <= nowUnix {
+				delete(s.sessionCache, k)
+			}
+		}
+		if len(s.sessionCache) >= maxSessionCacheEntries {
+			clear(s.sessionCache)
+		}
+	}
+	s.sessionCache[tokenHash] = cachedSession{
+		user:        user,
+		expiresAt:   expiresAt,
+		cachedUntil: now.Add(s.sessionCacheTTL),
+	}
+}
+
+func (s *Service) evictSessionToken(tokenHash string) {
+	s.cacheMu.Lock()
+	s.cacheEpoch++
+	delete(s.sessionCache, tokenHash)
+	s.cacheMu.Unlock()
+}
+
+func (s *Service) evictUserSessions(username string) {
+	norm := model.NormalizeUsername(username)
+	s.cacheMu.Lock()
+	s.cacheEpoch++
+	for k, v := range s.sessionCache {
+		if v.user.Username == norm {
+			delete(s.sessionCache, k)
+		}
+	}
+	s.cacheMu.Unlock()
 }
 
 // Login kiểm tra rate-limit (IP + username) TRƯỚC khi băm PBKDF2, xác thực mật khẩu,
@@ -179,6 +269,7 @@ func (s *Service) Login(ctx context.Context, clientIP, rawUsername, password str
 		return "", model.User{}, fmt.Errorf("không thể commit phiên đăng nhập: %w", err)
 	}
 
+	s.storeCachedSession(tokenHash, user, expiresAt, 0, false)
 	s.logger.Info("đăng nhập thành công", "action", "auth.login", "actor", user.Username, "role", string(user.Role))
 	return rawToken, user, nil
 }
@@ -219,6 +310,12 @@ func (s *Service) Authenticate(ctx context.Context, rawToken string) (model.User
 	}
 
 	tokenHash := HashToken(rawToken)
+	now := s.now()
+	cachedUser, ok, epoch := s.readCachedSession(tokenHash, now)
+	if ok {
+		return cachedUser, nil
+	}
+
 	var (
 		username    string
 		roleStr     string
@@ -232,6 +329,7 @@ func (s *Service) Authenticate(ctx context.Context, rawToken string) (model.User
 		WHERE s.token_hash = ?`, tokenHash,
 	).Scan(&username, &roleStr, &disabledInt, &expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
+		s.evictSessionToken(tokenHash)
 		return model.User{}, ErrUnauthenticated
 	}
 	if err != nil {
@@ -239,25 +337,30 @@ func (s *Service) Authenticate(ctx context.Context, rawToken string) (model.User
 	}
 
 	if expiresAt <= s.now().Unix() {
+		s.evictSessionToken(tokenHash)
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
 		return model.User{}, ErrUnauthenticated
 	}
 
 	if disabledInt != 0 {
+		s.evictUserSessions(username)
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE username = ?`, username)
 		return model.User{}, ErrUnauthenticated
 	}
 
 	role := model.Role(roleStr)
 	if !role.IsValid() {
+		s.evictSessionToken(tokenHash)
 		return model.User{}, ErrUnauthenticated
 	}
 
-	return model.User{
+	user := model.User{
 		Username: username,
 		Role:     role,
 		Disabled: false,
-	}, nil
+	}
+	s.storeCachedSession(tokenHash, user, expiresAt, epoch, true)
+	return user, nil
 }
 
 // AuthenticateRequest đọc cookie phiên từ HTTP request và xác thực người dùng.
@@ -272,13 +375,15 @@ func (s *Service) AuthenticateRequest(ctx context.Context, r *http.Request) (mod
 	return s.Authenticate(ctx, c.Value)
 }
 
-// Logout xóa phiên hiện tại khỏi bảng sessions.
+// Logout xóa phiên hiện tại khỏi bảng sessions và bộ đệm phiên.
 func (s *Service) Logout(ctx context.Context, rawToken string) error {
 	rawToken = strings.TrimSpace(rawToken)
 	if rawToken == "" {
 		return nil
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, HashToken(rawToken)); err != nil {
+	tokenHash := HashToken(rawToken)
+	s.evictSessionToken(tokenHash)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash); err != nil {
 		return fmt.Errorf("không thể xóa phiên đăng xuất: %w", err)
 	}
 	return nil
@@ -353,6 +458,7 @@ func (s *Service) ChangePassword(ctx context.Context, actor model.User, currentP
 		return fmt.Errorf("không thể commit đổi mật khẩu: %w", err)
 	}
 
+	s.evictUserSessions(username)
 	s.logger.Info("người dùng đã đổi mật khẩu và hủy phiên cũ", "action", "auth.change_password", "actor", username)
 	return nil
 }

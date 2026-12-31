@@ -69,6 +69,79 @@ func dedupeIDs(ids []string) []string {
 	return out
 }
 
+// maxAttachmentInsertBatchBytes giới hạn tổng dung lượng thô mỗi câu lệnh INSERT nhiều dòng
+// để tránh vượt giới hạn kích thước HTTP payload của Turso khi tải nhiều tệp cỡ lớn (5 × 5 MiB).
+const maxAttachmentInsertBatchBytes int64 = 4 << 20
+
+// insertAttachmentsTx chèn tệp đính kèm theo lô (gom nhiều tệp nhỏ vào 1 INSERT để giảm vòng mạng Turso,
+// đồng thời tách lô riêng cho các tệp lớn để không vượt giới hạn kích thước request HTTP).
+func insertAttachmentsTx(ctx context.Context, tx *sql.Tx, taskID string, prepared []model.Attachment) error {
+	if len(prepared) == 0 {
+		return nil
+	}
+
+	flush := func(batch []model.Attachment) error {
+		placeholders := make([]string, len(batch))
+		args := make([]any, 0, len(batch)*8)
+		for i, att := range batch {
+			placeholders[i] = "(?, ?, ?, ?, ?, ?, ?, ?)"
+			args = append(args, att.ID, taskID, att.Filename, att.ContentType, att.SizeBytes, att.Data, att.UploadedBy, att.CreatedAt)
+		}
+		query := `INSERT INTO task_attachments (id, task_id, filename, content_type, size_bytes, data, uploaded_by, created_at) VALUES ` + strings.Join(placeholders, ", ")
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("không thể lưu tệp đính kèm cho công việc %q: %w", taskID, err)
+		}
+		return nil
+	}
+
+	var (
+		batch      []model.Attachment
+		batchBytes int64
+	)
+	for _, att := range prepared {
+		if len(batch) > 0 && batchBytes+att.SizeBytes > maxAttachmentInsertBatchBytes {
+			if err := flush(batch); err != nil {
+				return err
+			}
+			batch = batch[:0]
+			batchBytes = 0
+		}
+		batch = append(batch, att)
+		batchBytes += att.SizeBytes
+	}
+	if len(batch) > 0 {
+		return flush(batch)
+	}
+	return nil
+}
+
+// deleteAttachmentsTx xóa danh sách tệp đính kèm (đã lọc trùng) đúng thuộc taskID trong một câu lệnh duy nhất.
+func deleteAttachmentsTx(ctx context.Context, tx *sql.Tx, taskID string, cleanRemoveIDs []string) error {
+	if len(cleanRemoveIDs) == 0 {
+		return nil
+	}
+	placeholders := make([]string, len(cleanRemoveIDs))
+	args := make([]any, 0, len(cleanRemoveIDs)+1)
+	args = append(args, taskID)
+	for i, rid := range cleanRemoveIDs {
+		placeholders[i] = "?"
+		args = append(args, rid)
+	}
+	query := `DELETE FROM task_attachments WHERE task_id = ? AND id IN (` + strings.Join(placeholders, ",") + `)`
+	delRes, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("không thể xóa tệp đính kèm của công việc %q: %w", taskID, err)
+	}
+	delAffected, err := delRes.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("không thể kiểm tra kết quả xóa tệp đính kèm của công việc %q: %w", taskID, err)
+	}
+	if delAffected != int64(len(cleanRemoveIDs)) {
+		return fmt.Errorf("%w: có tệp đính kèm không thuộc công việc %q", model.ErrInvalidInput, taskID)
+	}
+	return nil
+}
+
 // AddWithAttachments kiểm tra hợp lệ toàn bộ tệp trước khi ghi, sau đó cấp ID, thêm công việc
 // và lưu tất cả tệp đính kèm trong cùng một transaction.
 func (s *SQLiteStorage) AddWithAttachments(ctx context.Context, t model.Task, attachments []model.Attachment) (model.Task, error) {
@@ -119,14 +192,8 @@ func (s *SQLiteStorage) AddWithAttachments(ctx context.Context, t model.Task, at
 		return model.Task{}, fmt.Errorf("không thể lưu công việc %q: %w", t.ID, err)
 	}
 
-	for _, att := range prepared {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO task_attachments (id, task_id, filename, content_type, size_bytes, data, uploaded_by, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			att.ID, t.ID, att.Filename, att.ContentType, att.SizeBytes, att.Data, att.UploadedBy, att.CreatedAt,
-		); err != nil {
-			return model.Task{}, fmt.Errorf("không thể lưu tệp đính kèm %q cho công việc %q: %w", att.Filename, t.ID, err)
-		}
+	if err := insertAttachmentsTx(ctx, tx, t.ID, prepared); err != nil {
+		return model.Task{}, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -180,18 +247,8 @@ func (s *SQLiteStorage) UpdateWithAttachments(ctx context.Context, t model.Task,
 		return model.ErrConflict
 	}
 
-	for _, rid := range cleanRemoveIDs {
-		delRes, err := tx.ExecContext(ctx, `DELETE FROM task_attachments WHERE id = ? AND task_id = ?`, rid, t.ID)
-		if err != nil {
-			return fmt.Errorf("không thể xóa tệp đính kèm %q: %w", rid, err)
-		}
-		delAffected, err := delRes.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("không thể kiểm tra kết quả xóa tệp đính kèm %q: %w", rid, err)
-		}
-		if delAffected == 0 {
-			return fmt.Errorf("%w: tệp đính kèm %q không thuộc công việc %q", model.ErrInvalidInput, rid, t.ID)
-		}
+	if err := deleteAttachmentsTx(ctx, tx, t.ID, cleanRemoveIDs); err != nil {
+		return err
 	}
 
 	if len(prepared) > 0 {
@@ -203,14 +260,8 @@ func (s *SQLiteStorage) UpdateWithAttachments(ctx context.Context, t model.Task,
 			return model.ErrTooManyAttachments
 		}
 
-		for _, att := range prepared {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO task_attachments (id, task_id, filename, content_type, size_bytes, data, uploaded_by, created_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-				att.ID, t.ID, att.Filename, att.ContentType, att.SizeBytes, att.Data, att.UploadedBy, att.CreatedAt,
-			); err != nil {
-				return fmt.Errorf("không thể lưu tệp đính kèm %q cho công việc %q: %w", att.Filename, t.ID, err)
-			}
+		if err := insertAttachmentsTx(ctx, tx, t.ID, prepared); err != nil {
+			return err
 		}
 	}
 

@@ -162,3 +162,15 @@ Cập nhật sau mỗi bước hoàn thành.
   * Chạy thử migration `002` trên bản sao `todo-prod` ở Turso (`V2-06`): giữ nguyên 100% dữ liệu `v1.0.0`, không mất công việc hay tài khoản cũ.
   * Merge PR `#9` (`v2` → `main`), CI xanh, triển khai thủ công lên Render Free (`https://todo-maker.onrender.com`) + Turso Singapore (`todo-prod`) và kiểm chứng trực tiếp (`V2-07`, `FILE-06`, `V2-08`).
 * **GitHub Checkpoint:** Cập nhật `README.md`, `docs/progress.md`, `docs/structure.md` trên `main` và gắn tag phát hành chính thức **`v2.0.0`**.
+
+### Tối ưu hiệu năng sau phát hành (`v2.0.1` — Render Free + Turso Cloud) — Hoàn thành
+* **Giảm số vòng gọi mạng Turso:**
+  * Gộp truy vấn trang **Danh sách** (`/tasks`) thành 1 truy vấn SQL `LEFT JOIN` duy nhất (`ListWithAttachmentCounts`, chỉ quét index `idx_task_attachments_task_id`, không đọc BLOB).
+  * Bổ sung bộ đệm phiên ngắn hạn 15s trong `internal/auth` (`cacheEpoch` chống race, tự nạp sau `Login`, xóa tức thì khi `Logout`/`ChangePassword`/`UpdateUserRole`/`SetUserDisabled`/`ResetPassword`), cắt 3–4 vòng gọi xác thực dư thừa khi chuyển trang, mở SSE và tạo việc mới.
+  * Tải song song `Get` + `ListAttachments` trên trang Chi tiết & Sửa; bỏ truy vấn `Get` trùng lặp cho form Sửa ≤ 1 MiB (vẫn chặn `viewer` tức thì và giữ lớp bảo vệ upload > 1 MiB).
+  * Gộp lô nhiều tệp đính kèm thành 1 câu lệnh `INSERT` (ngưỡng 4 MiB/lô để an toàn trên Turso) và 1 câu lệnh `DELETE ... WHERE id IN (...)`.
+  * Tối ưu kết nối HTTP/2 giữ ấm cho Turso (`MaxIdleConnsPerHost=16`, `SetMaxOpenConns(10)`, `SetConnMaxIdleTime(25s)`).
+* **Tối ưu truyền tải trình duyệt:**
+  * Gắn mã băm nội dung `?v=<sha256-8>`, `ETag`, `304 Not Modified` và `Cache-Control: public, max-age=31536000, immutable` cho toàn bộ `/static/*` (xóa 7 lần tải CSS/JS mỗi lần chuyển trang).
+  * Bổ sung `gzipMiddleware` (`gzip.BestSpeed` + `sync.Pool`, bỏ qua SSE và tệp nén sẵn) và `serverTimingMiddleware` (`Server-Timing: app;dur=...`) trong `cmd/server/middleware.go`.
+  * Trì hoãn nhẹ 150ms mở `EventSource("/tasks/events")` để trình duyệt vẽ xong trang Danh sách trước.

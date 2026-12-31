@@ -25,3 +25,9 @@ type AttachmentStorage interface {
 	GetAttachment(ctx context.Context, id string) (model.Attachment, error)
 	CountAttachmentsByTask(ctx context.Context, taskIDs []string) (map[string]int, error)
 }
+
+// TaskListWithCountsStorage là interface tùy chọn cho phép đọc danh sách công việc kèm
+// số lượng tệp đính kèm trong một truy vấn SQL duy nhất (giảm số vòng gọi mạng tới Turso).
+type TaskListWithCountsStorage interface {
+	ListWithAttachmentCounts(ctx context.Context, f model.Filter) ([]model.Task, map[string]int, error)
+}

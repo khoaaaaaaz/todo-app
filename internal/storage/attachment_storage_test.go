@@ -288,3 +288,82 @@ func TestSQLiteStorage_UpdateWithAttachments_AtomicLimitConflictAndOwnership(t *
 		t.Errorf("số tệp bị thay đổi sau ErrConflict: %d; mong muốn giữ nguyên 5", len(afterConflictListA))
 	}
 }
+
+func TestSQLiteStorage_ListWithAttachmentCountsAndBatchOps(t *testing.T) {
+	ctx := context.Background()
+	store, _, _ := openTestStorage(t)
+
+	// 1. Tạo 2 công việc: task1 có 2 tệp (batch INSERT), task2 không có tệp.
+	t1, err := store.AddWithAttachments(ctx, model.Task{
+		Date:        "2026-12-30",
+		Requester:   "Nguyễn Văn An",
+		Department:  "Phòng Kế Toán",
+		Module:      "Kế toán",
+		Summary:     "Việc có 2 tệp",
+		Status:      model.StatusInProgress,
+		UpdatedDate: "2026-12-30",
+		CreatedBy:   "admin",
+	}, []model.Attachment{
+		{Filename: "a.pdf", Data: testPDFBytes("a"), UploadedBy: "admin"},
+		{Filename: "b.png", Data: testPNGBytes(), UploadedBy: "admin"},
+	})
+	if err != nil {
+		t.Fatalf("AddWithAttachments(t1) lỗi = %v", err)
+	}
+	t2, err := store.Add(ctx, model.Task{
+		Date:        "2026-12-30",
+		Requester:   "Trần Thị Bình",
+		Department:  "Phòng Nhân Sự",
+		Module:      "Nhân sự",
+		Summary:     "Việc không có tệp",
+		Status:      model.StatusNew,
+		UpdatedDate: "2026-12-30",
+		CreatedBy:   "admin",
+	})
+	if err != nil {
+		t.Fatalf("Add(t2) lỗi = %v", err)
+	}
+
+	// 2. ListWithAttachmentCounts trả đủ danh sách + đếm chính xác trong 1 truy vấn
+	tasks, counts, err := store.ListWithAttachmentCounts(ctx, model.Filter{})
+	if err != nil {
+		t.Fatalf("ListWithAttachmentCounts() lỗi = %v", err)
+	}
+	if len(tasks) != 2 || tasks[0].ID != t2.ID || tasks[1].ID != t1.ID {
+		t.Fatalf("thứ tự ListWithAttachmentCounts sai: %+v", tasks)
+	}
+	if counts[t1.ID] != 2 || counts[t2.ID] != 0 {
+		t.Errorf("counts = %v; mong muốn t1=2, t2=0", counts)
+	}
+
+	// 3. Lọc theo tiếng Việt không phân biệt hoa thường + trạng thái
+	filtered, fCounts, err := store.ListWithAttachmentCounts(ctx, model.Filter{
+		Module: "kế toán",
+		Status: model.StatusInProgress,
+	})
+	if err != nil {
+		t.Fatalf("ListWithAttachmentCounts(filter) lỗi = %v", err)
+	}
+	if len(filtered) != 1 || filtered[0].ID != t1.ID || fCounts[t1.ID] != 2 {
+		t.Errorf("kết quả lọc sai: tasks=%+v counts=%v", filtered, fCounts)
+	}
+
+	// 4. Batch DELETE xóa nhiều tệp cùng lúc trong 1 câu lệnh (và vẫn chặn xóa chéo nếu kèm ID giả)
+	atts, _ := store.ListAttachments(ctx, t1.ID)
+	if len(atts) != 2 {
+		t.Fatalf("số tệp của t1 = %d; mong muốn 2", len(atts))
+	}
+	if err := store.UpdateWithAttachments(ctx, t1, nil, []string{atts[0].ID, "khong-ton-tai"}); !errors.Is(err, model.ErrInvalidInput) {
+		t.Fatalf("xóa lô chứa ID không thuộc task phải báo ErrInvalidInput, nhận %v", err)
+	}
+	// Rollback bảo toàn cả 2 tệp cũ
+	if afterFail, _ := store.ListAttachments(ctx, t1.ID); len(afterFail) != 2 {
+		t.Fatalf("tệp bị mất sau khi rollback xóa lô: %d", len(afterFail))
+	}
+	if err := store.UpdateWithAttachments(ctx, t1, nil, []string{atts[0].ID, atts[1].ID}); err != nil {
+		t.Fatalf("xóa lô 2 tệp hợp lệ lỗi = %v", err)
+	}
+	if afterDel, _ := store.ListAttachments(ctx, t1.ID); len(afterDel) != 0 {
+		t.Errorf("số tệp còn lại sau xóa lô = %d; mong muốn 0", len(afterDel))
+	}
+}

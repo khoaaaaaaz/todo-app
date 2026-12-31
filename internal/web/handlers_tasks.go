@@ -1,11 +1,13 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"todo-app/internal/model"
 )
@@ -58,7 +60,7 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		data.ExportURL = buildExportURL(filter)
 	}
 
-	tasks, err := s.tasks.List(r.Context(), actor, filter)
+	tasks, counts, err := s.tasks.ListWithAttachmentCounts(r.Context(), actor, filter)
 	if err != nil {
 		if errors.Is(err, model.ErrInvalidInput) {
 			data.Error = err.Error()
@@ -70,17 +72,7 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data.Tasks = tasks
-	if len(tasks) > 0 {
-		ids := make([]string, len(tasks))
-		for i, t := range tasks {
-			ids[i] = t.ID
-		}
-		if counts, err := s.tasks.CountAttachmentsByTask(r.Context(), actor, ids); err == nil {
-			data.AttachmentCounts = counts
-		} else {
-			s.logger.Warn("không thể đếm số tệp đính kèm trên danh sách", "error", err)
-		}
-	}
+	data.AttachmentCounts = counts
 	s.renderer.render(w, http.StatusOK, "tasks_list.html", data)
 }
 
@@ -111,17 +103,37 @@ func (s *Server) handleExportTasks(w http.ResponseWriter, r *http.Request) {
 	s.exportHandler(w, r, tasks)
 }
 
+// fetchTaskAndAttachments tải song song chi tiết công việc và siêu dữ liệu tệp đính kèm
+// để rút ngắn một nửa độ trễ mạng trên Turso (trên SQLite cục bộ database/sql tự tuần tự an toàn).
+func (s *Server) fetchTaskAndAttachments(ctx context.Context, actor model.User, id string) (model.Task, []model.Attachment, error) {
+	var (
+		task        model.Task
+		taskErr     error
+		attachments []model.Attachment
+		attErr      error
+		wg          sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		attachments, attErr = s.tasks.ListAttachments(ctx, actor, id)
+	}()
+	task, taskErr = s.tasks.Get(ctx, actor, id)
+	wg.Wait()
+	if taskErr != nil {
+		return model.Task{}, nil, taskErr
+	}
+	if attErr != nil {
+		return task, nil, attErr
+	}
+	return task, attachments, nil
+}
+
 func (s *Server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
 	id := r.PathValue("id")
 
-	task, err := s.tasks.Get(r.Context(), actor, id)
-	if err != nil {
-		s.renderServiceError(w, r, err, "/tasks")
-		return
-	}
-
-	attachments, err := s.tasks.ListAttachments(r.Context(), actor, task.ID)
+	task, attachments, err := s.fetchTaskAndAttachments(r.Context(), actor, id)
 	if err != nil {
 		s.renderServiceError(w, r, err, "/tasks")
 		return
@@ -197,21 +209,19 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleEditTaskPage(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
+	if !model.CanAdd(actor) {
+		s.renderError(w, r, http.StatusForbidden, "Không có quyền sửa công việc", model.ErrForbidden.Error(), "/tasks")
+		return
+	}
 	id := r.PathValue("id")
 
-	task, err := s.tasks.Get(r.Context(), actor, id)
+	task, attachments, err := s.fetchTaskAndAttachments(r.Context(), actor, id)
 	if err != nil {
 		s.renderServiceError(w, r, err, "/tasks")
 		return
 	}
 	if !model.CanModify(actor, task) {
 		s.renderError(w, r, http.StatusForbidden, "Không có quyền sửa công việc", model.ErrForbidden.Error(), "/tasks/"+task.ID)
-		return
-	}
-
-	attachments, err := s.tasks.ListAttachments(r.Context(), actor, task.ID)
-	if err != nil {
-		s.renderServiceError(w, r, err, "/tasks/"+task.ID)
 		return
 	}
 
@@ -228,15 +238,25 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	actor, _ := currentUser(r.Context())
 	id := r.PathValue("id")
 
-	// Kiểm tra tồn tại và quyền sở hữu trước khi đọc multipart upload (tránh người không có quyền đẩy 26 MiB lên server).
-	existing, err := s.tasks.Get(r.Context(), actor, id)
-	if err != nil {
-		s.renderServiceError(w, r, err, "/tasks")
+	// Chặn nhanh vai trò không có quyền sửa (vd: viewer) trước khi đọc body hay truy vấn DB.
+	if !model.CanAdd(actor) {
+		s.renderError(w, r, http.StatusForbidden, "Không có quyền sửa công việc", model.ErrForbidden.Error(), "/tasks/"+id)
 		return
 	}
-	if !model.CanModify(actor, existing) {
-		s.renderError(w, r, http.StatusForbidden, "Không có quyền sửa công việc", model.ErrForbidden.Error(), "/tasks/"+existing.ID)
-		return
+
+	// Với upload lớn (> 1 MiB hoặc không rõ Content-Length), kiểm tra quyền sở hữu trước khi đọc multipart
+	// để tránh người không có quyền đẩy 26 MiB lên server; với form nhỏ để UpdateWithAttachments kiểm tra trong 1 lần Get.
+	const preCheckBodyThreshold = 1 << 20
+	if r.ContentLength < 0 || r.ContentLength > preCheckBodyThreshold {
+		existing, err := s.tasks.Get(r.Context(), actor, id)
+		if err != nil {
+			s.renderServiceError(w, r, err, "/tasks")
+			return
+		}
+		if !model.CanModify(actor, existing) {
+			s.renderError(w, r, http.StatusForbidden, "Không có quyền sửa công việc", model.ErrForbidden.Error(), "/tasks/"+existing.ID)
+			return
+		}
 	}
 
 	sub, fileErr, handled := s.parseTaskSubmission(w, r, "/tasks/"+id+"/edit")

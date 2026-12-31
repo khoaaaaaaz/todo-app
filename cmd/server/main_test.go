@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"io"
 	"mime/multipart"
@@ -444,5 +445,82 @@ func TestRunCreateAdmin(t *testing.T) {
 	}
 	if username != "super_admin" {
 		t.Errorf("username = %q; mong muốn \"super_admin\"", username)
+	}
+}
+
+func TestGzipAndServerTimingMiddleware(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "gzip.db")
+	db, err := storage.OpenDB(ctx, config.Config{DBPath: dbPath})
+	if err != nil {
+		t.Fatalf("OpenDB() lỗi = %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	inner := http.NewServeMux()
+	inner.HandleFunc("GET /page", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(strings.Repeat("<h1>Danh sách công việc</h1>", 30)))
+	})
+	inner.HandleFunc("GET /redir", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/page", http.StatusSeeOther)
+	})
+	inner.HandleFunc("GET /attachments/123", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("raw-binary-payload"))
+	})
+	inner.HandleFunc("GET /tasks/events", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(": connected\n\n"))
+	})
+
+	handler := buildRootHandler(db, inner, nil, defaultMaxBodyBytes)
+
+	// 1. HTML nén gzip + có Vary + Server-Timing
+	req := httptest.NewRequest(http.MethodGet, "/page", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /page status = %d; mong muốn 200", rec.Code)
+	}
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Errorf("Content-Encoding = %q; mong muốn gzip", rec.Header().Get("Content-Encoding"))
+	}
+	if !strings.Contains(rec.Header().Get("Vary"), "Accept-Encoding") {
+		t.Errorf("Vary = %q; mong muốn chứa Accept-Encoding", rec.Header().Get("Vary"))
+	}
+	if !strings.HasPrefix(rec.Header().Get("Server-Timing"), "app;dur=") {
+		t.Errorf("Server-Timing = %q; mong muốn bắt đầu bằng app;dur=", rec.Header().Get("Server-Timing"))
+	}
+	gr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatalf("gzip.NewReader() lỗi = %v", err)
+	}
+	decoded, err := io.ReadAll(gr)
+	_ = gr.Close()
+	if err != nil || !strings.Contains(string(decoded), "Danh sách công việc") {
+		t.Errorf("giải nén gzip thất bại: err=%v body=%q", err, string(decoded))
+	}
+
+	// 2. Chuyển hướng 303 không gắn Content-Encoding: gzip
+	reqRedir := httptest.NewRequest(http.MethodGet, "/redir", nil)
+	reqRedir.Header.Set("Accept-Encoding", "gzip")
+	recRedir := httptest.NewRecorder()
+	handler.ServeHTTP(recRedir, reqRedir)
+	if recRedir.Code != http.StatusSeeOther || recRedir.Header().Get("Content-Encoding") != "" {
+		t.Errorf("303 redirect không được gắn Content-Encoding: status=%d ce=%q", recRedir.Code, recRedir.Header().Get("Content-Encoding"))
+	}
+
+	// 3. Tệp nhị phân (/attachments/) và SSE (/tasks/events) không bị nén gzip
+	for _, p := range []string{"/attachments/123", "/tasks/events"} {
+		rSkip := httptest.NewRequest(http.MethodGet, p, nil)
+		rSkip.Header.Set("Accept-Encoding", "gzip")
+		wSkip := httptest.NewRecorder()
+		handler.ServeHTTP(wSkip, rSkip)
+		if wSkip.Header().Get("Content-Encoding") != "" {
+			t.Errorf("%s không được nén gzip, nhận Content-Encoding=%q", p, wSkip.Header().Get("Content-Encoding"))
+		}
 	}
 }

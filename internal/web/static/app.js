@@ -44,12 +44,18 @@
     }
   }
 
-  const es = new EventSource("/tasks/events");
-  es.addEventListener("tasks", function () {
-    refreshTasks();
-  });
+  let es = null;
+  const connectTimer = window.setTimeout(function () {
+    es = new EventSource("/tasks/events");
+    es.addEventListener("tasks", function () {
+      refreshTasks();
+    });
+  }, 150);
 
   window.addEventListener("beforeunload", function () {
-    es.close();
+    window.clearTimeout(connectTimer);
+    if (es) {
+      es.close();
+    }
   });
 })();

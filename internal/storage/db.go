@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	_ "github.com/tursodatabase/libsql-client-go/libsql"
 	_ "modernc.org/sqlite"
@@ -21,6 +24,26 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
+var tuneRemoteTransportOnce sync.Once
+
+// tuneRemoteHTTPTransport nâng giới hạn giữ kết nối HTTP/2 nhàn rỗi cho Turso
+// (libsql-client-go dùng http.DefaultClient vốn mặc định MaxIdleConnsPerHost = 2).
+func tuneRemoteHTTPTransport() {
+	tuneRemoteTransportOnce.Do(func() {
+		if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+			if tr.MaxIdleConns < 32 {
+				tr.MaxIdleConns = 32
+			}
+			if tr.MaxIdleConnsPerHost < 16 {
+				tr.MaxIdleConnsPerHost = 16
+			}
+			if tr.IdleConnTimeout == 0 || tr.IdleConnTimeout > 45*time.Second {
+				tr.IdleConnTimeout = 45 * time.Second
+			}
+		}
+	})
+}
+
 // OpenDB mở kết nối tới Turso libSQL (nếu cfg.UseRemoteDB() == true) hoặc SQLite cục bộ,
 // sau đó tự động chạy toàn bộ SQL migration chưa áp dụng.
 func OpenDB(ctx context.Context, cfg config.Config) (*sql.DB, error) {
@@ -30,6 +53,7 @@ func OpenDB(ctx context.Context, cfg config.Config) (*sql.DB, error) {
 	)
 
 	if cfg.UseRemoteDB() {
+		tuneRemoteHTTPTransport()
 		dsn, err := buildRemoteDSN(cfg.DBURL, cfg.DBAuthToken)
 		if err != nil {
 			return nil, err
@@ -38,6 +62,11 @@ func OpenDB(ctx context.Context, cfg config.Config) (*sql.DB, error) {
 		if err != nil {
 			return nil, fmt.Errorf("không thể mở kết nối Turso libSQL: %w", err)
 		}
+		// Giữ pool kết nối vừa đủ và làm mới trước khi stream HTTP của Turso hết hạn nhàn rỗi.
+		db.SetMaxOpenConns(10)
+		db.SetMaxIdleConns(5)
+		db.SetConnMaxIdleTime(25 * time.Second)
+		db.SetConnMaxLifetime(5 * time.Minute)
 	} else {
 		if strings.TrimSpace(cfg.DBPath) == "" {
 			return nil, errors.New("đường dẫn SQLite cục bộ (APP_DB_PATH) không được để trống")

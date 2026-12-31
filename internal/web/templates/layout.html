@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} — Quản lý công việc</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <link rel="stylesheet" href="/static/components.css">
-  <link rel="stylesheet" href="/static/dashboard.css">
+  <link rel="stylesheet" href="{{assetURL "/static/style.css"}}">
+  <link rel="stylesheet" href="{{assetURL "/static/components.css"}}">
+  <link rel="stylesheet" href="{{assetURL "/static/dashboard.css"}}">
 </head>
 <body>
   {{if .HasUser}}
@@ -65,10 +65,10 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js" defer></script>
-  <script src="/static/attachments.js" defer></script>
-  <script src="/static/lightbox.js" defer></script>
-  <script src="/static/datepicker.js" defer></script>
+  <script src="{{assetURL "/static/app.js"}}" defer></script>
+  <script src="{{assetURL "/static/attachments.js"}}" defer></script>
+  <script src="{{assetURL "/static/lightbox.js"}}" defer></script>
+  <script src="{{assetURL "/static/datepicker.js"}}" defer></script>
   {{end}}
 </body>
 </html>

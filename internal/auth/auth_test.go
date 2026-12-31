@@ -411,3 +411,58 @@ func TestAuth_AdminOnlyManagementAndListUsers(t *testing.T) {
 		t.Fatalf("CleanupExpiredSessions() lỗi = %v", err)
 	}
 }
+
+func TestAuth_SessionCacheHitExpiryAndInstantEviction(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	svc, db, _ := setupTestAuth(t, &now, false)
+
+	t.Setenv("APP_ADMIN_USERNAME", "boss")
+	t.Setenv("APP_ADMIN_PASSWORD", "BossPass123")
+	admin, err := svc.CreateAdminFromEnv(ctx)
+	if err != nil {
+		t.Fatalf("seed admin lỗi = %v", err)
+	}
+	if _, err := svc.CreateUser(ctx, admin, "lan", "LanPass123", model.RoleMember); err != nil {
+		t.Fatalf("CreateUser(lan) lỗi = %v", err)
+	}
+
+	// 1. Login tự nạp bộ đệm phiên: xóa trực tiếp bản ghi trong DB vẫn hit cache trong vòng 15s
+	tok, _, err := svc.Login(ctx, "127.0.0.1", "lan", "LanPass123")
+	if err != nil {
+		t.Fatalf("Login(lan) lỗi = %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, HashToken(tok)); err != nil {
+		t.Fatalf("DELETE sessions trực tiếp lỗi = %v", err)
+	}
+	got, err := svc.Authenticate(ctx, tok)
+	if err != nil || got.Username != "lan" || got.Role != model.RoleMember {
+		t.Fatalf("Authenticate() trong cửa sổ cache phải hit RAM: user=%+v err=%v", got, err)
+	}
+
+	// 2. Sau khi hết TTL cache (15s), Authenticate buộc đọc lại DB và trả ErrUnauthenticated
+	now = now.Add(DefaultSessionCacheTTL)
+	if _, err := svc.Authenticate(ctx, tok); !errors.Is(err, ErrUnauthenticated) {
+		t.Errorf("Authenticate() sau khi hết TTL cache lỗi = %v; mong muốn %v", err, ErrUnauthenticated)
+	}
+
+	// 3. Mọi thao tác đổi quyền / khóa / đăng xuất đều xóa cache NGAY LẬP TỨC (0s)
+	tok2, _, err := svc.Login(ctx, "127.0.0.1", "lan", "LanPass123")
+	if err != nil {
+		t.Fatalf("Login(lan) lần 2 lỗi = %v", err)
+	}
+	if err := svc.UpdateUserRole(ctx, admin, "lan", model.RoleViewer); err != nil {
+		t.Fatalf("UpdateUserRole() lỗi = %v", err)
+	}
+	gotAfterRole, err := svc.Authenticate(ctx, tok2)
+	if err != nil || gotAfterRole.Role != model.RoleViewer {
+		t.Fatalf("Authenticate() sau UpdateUserRole phải thấy role mới ngay: user=%+v err=%v", gotAfterRole, err)
+	}
+
+	if err := svc.SetUserDisabled(ctx, admin, "lan", true); err != nil {
+		t.Fatalf("SetUserDisabled(true) lỗi = %v", err)
+	}
+	if _, err := svc.Authenticate(ctx, tok2); !errors.Is(err, ErrUnauthenticated) {
+		t.Errorf("Authenticate() sau SetUserDisabled phải bị chặn ngay, lỗi = %v", err)
+	}
+}

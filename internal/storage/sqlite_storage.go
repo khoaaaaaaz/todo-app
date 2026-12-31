@@ -10,10 +10,11 @@ import (
 	"todo-app/internal/model"
 )
 
-// Đảm bảo tại thời điểm biên dịch rằng *SQLiteStorage triển khai đầy đủ Storage và AttachmentStorage.
+// Đảm bảo tại thời điểm biên dịch rằng *SQLiteStorage triển khai đầy đủ các interface lưu trữ.
 var (
-	_ Storage           = (*SQLiteStorage)(nil)
-	_ AttachmentStorage = (*SQLiteStorage)(nil)
+	_ Storage                   = (*SQLiteStorage)(nil)
+	_ AttachmentStorage         = (*SQLiteStorage)(nil)
+	_ TaskListWithCountsStorage = (*SQLiteStorage)(nil)
 )
 
 // SQLiteStorage triển khai Storage trên *sql.DB (chạy chung cho cả SQLite cục bộ và Turso libSQL).
@@ -123,6 +124,88 @@ func (s *SQLiteStorage) List(ctx context.Context, f model.Filter) ([]model.Task,
 	}
 
 	return tasks, nil
+}
+
+// ListWithAttachmentCounts trả về danh sách công việc kèm số lượng tệp đính kèm của từng việc
+// trong một truy vấn SQL duy nhất (chỉ quét index idx_task_attachments_task_id, không đọc cột BLOB data).
+func (s *SQLiteStorage) ListWithAttachmentCounts(ctx context.Context, f model.Filter) ([]model.Task, map[string]int, error) {
+	if err := f.Validate(); err != nil {
+		return nil, nil, err
+	}
+
+	var conditions []string
+	var args []any
+
+	if d := strings.TrimSpace(f.Date); d != "" {
+		conditions = append(conditions, "t.date = ?")
+		args = append(args, d)
+	}
+	if st := strings.TrimSpace(string(f.Status)); st != "" {
+		conditions = append(conditions, "t.status = ?")
+		args = append(args, st)
+	}
+
+	query := `
+		SELECT t.id, t.date, t.requester, t.department, t.module, t.summary, t.detail,
+		       t.status, t.pic, t.updated_date, t.created_by, t.version,
+		       COALESCE(a.att_count, 0)
+		FROM tasks t
+		LEFT JOIN (
+			SELECT task_id, COUNT(*) AS att_count
+			FROM task_attachments
+			GROUP BY task_id
+		) a ON a.task_id = t.id`
+	if len(conditions) > 0 {
+		query += " WHERE " + strings.Join(conditions, " AND ")
+	}
+	query += " ORDER BY t.id DESC"
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("không thể truy vấn danh sách công việc kèm số tệp đính kèm: %w", err)
+	}
+	defer func() {
+		_ = rows.Close()
+	}()
+
+	tasks := make([]model.Task, 0)
+	counts := make(map[string]int)
+	for rows.Next() {
+		var (
+			t        model.Task
+			status   string
+			attCount int
+		)
+		if err := rows.Scan(
+			&t.ID,
+			&t.Date,
+			&t.Requester,
+			&t.Department,
+			&t.Module,
+			&t.Summary,
+			&t.Detail,
+			&status,
+			&t.PIC,
+			&t.UpdatedDate,
+			&t.CreatedBy,
+			&t.Version,
+			&attCount,
+		); err != nil {
+			return nil, nil, fmt.Errorf("không thể đọc dòng dữ liệu công việc: %w", err)
+		}
+		t.Status = model.Status(status)
+		if f.Match(t) {
+			tasks = append(tasks, t)
+			if attCount > 0 {
+				counts[t.ID] = attCount
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("lỗi khi duyệt kết quả truy vấn công việc: %w", err)
+	}
+
+	return tasks, counts, nil
 }
 
 type taskScanner interface {

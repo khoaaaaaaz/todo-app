@@ -173,6 +173,7 @@ func (s *Service) UpdateUserRole(ctx context.Context, actor model.User, rawUsern
 		return fmt.Errorf("không thể commit đổi vai trò: %w", err)
 	}
 
+	s.evictUserSessions(username)
 	s.logger.Info("quản trị viên đã đổi vai trò tài khoản",
 		"action", "user.update_role",
 		"actor", actor.Username,
@@ -222,6 +223,7 @@ func (s *Service) SetUserDisabled(ctx context.Context, actor model.User, rawUser
 		return fmt.Errorf("không thể commit khóa/mở tài khoản: %w", err)
 	}
 
+	s.evictUserSessions(username)
 	s.logger.Info("quản trị viên đã thay đổi trạng thái tài khoản",
 		"action", "user.set_disabled",
 		"actor", actor.Username,
@@ -280,6 +282,7 @@ func (s *Service) ResetPassword(ctx context.Context, actor model.User, rawUserna
 		return fmt.Errorf("không thể commit đặt lại mật khẩu: %w", err)
 	}
 
+	s.evictUserSessions(username)
 	s.limiter.ResetUsername(username)
 	s.logger.Info("quản trị viên đã đặt lại mật khẩu",
 		"action", "user.reset_password",

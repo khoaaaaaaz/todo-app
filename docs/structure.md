@@ -29,7 +29,8 @@ todo-app/
 ├── cmd/
 │   └── server/
 │       ├── main.go             # Entry point: HTTP timeouts, MaxBytesReader, security headers, /healthz, graceful shutdown, -create-admin, -backup
-│       └── main_test.go        # Unit test /healthz (200/503), security headers, panic recovery, giới hạn body, backup & khôi phục
+│       ├── middleware.go       # Middleware hiệu năng: gzipMiddleware (sync.Pool + BestSpeed, bỏ qua SSE/tệp nén) và serverTimingMiddleware
+│       └── main_test.go        # Unit test /healthz (200/503), security headers, panic recovery, giới hạn body, gzip/Server-Timing, backup & khôi phục
 ├── docs/
 │   ├── progress.md             # Theo dõi tiến độ từng bước và lịch sử GitHub Checkpoint
 │   └── structure.md            # Tài liệu cấu trúc thư mục và trách nhiệm từng package (file này)
@@ -114,9 +115,9 @@ todo-app/
 
 ### `internal/storage`
 * Cô lập duy nhất import của 2 driver (`modernc.org/sqlite` và `libsql-client-go`) trong `db.go` để dễ thay đổi về sau.
-* `OpenDB` tự chọn kết nối SQLite cục bộ (bật `foreign_keys`, `WAL`, `busy_timeout`, `SetMaxOpenConns(1)`) hoặc Turso cloud (không chạy PRAGMA cục bộ).
+* `OpenDB` tự chọn kết nối SQLite cục bộ (bật `foreign_keys`, `WAL`, `busy_timeout`, `SetMaxOpenConns(1)`) hoặc Turso cloud (tối ưu pool kết nối & `http.DefaultTransport` keep-alive `MaxIdleConnsPerHost=16`).
 * `Migrate` nhúng file SQL bằng `embed.FS` vào thẳng binary và chạy tuần tự trong transaction, ghi nhận vào bảng `schema_migrations`.
-* `Storage` interface tách biệt tầng nghiệp vụ (`service`) khỏi DB thật; `SQLiteStorage` triển khai 5 hàm CRUD với truy vấn tham số hóa `?`, transaction ACID cho bộ đếm `001..999`, Optimistic Locking (`version`), và lọc `Module` tiếng Việt có dấu trong Go.
+* `Storage` interface tách biệt tầng nghiệp vụ (`service`) khỏi DB thật; `SQLiteStorage` triển khai 5 hàm CRUD kèm đường dẫn nhanh `ListWithAttachmentCounts` (1 truy vấn `LEFT JOIN` duy nhất cho trang Danh sách), gộp lô `INSERT`/`DELETE` tệp đính kèm theo ngưỡng 4 MiB, tham số hóa `?`, transaction ACID cho bộ đếm `001..999`, Optimistic Locking (`version`), và lọc tiếng Việt có dấu trong Go.
 * `turso_test.go` xác minh migration và toàn bộ 5 hàm chạy đúng trên Turso cloud thật, đồng thời tự `t.Skip` khi chạy cục bộ/CI không có secret.
 
 ### `internal/service`
@@ -128,10 +129,10 @@ todo-app/
 ### `internal/auth`
 * `password.go`: Sử dụng `crypto/pbkdf2` (chuẩn Go, PBKDF2-HMAC-SHA256, 600.000 vòng, salt 16 byte ngẫu nhiên từ `crypto/rand`) và `subtle.ConstantTimeCompare` chống timing attack; `HashToken` dùng SHA-256 để DB không bao giờ chứa session token gốc.
 * `ratelimit.go`: `LoginLimiter` giới hạn số lượt thử theo IP (chạy trước PBKDF2) và số lần đăng nhập sai theo `username` (tự động mở khóa sau thời hạn), tự dọn map hết hạn tránh tràn RAM; `ClientIP`/`ClientIPWithHops` chỉ tin proxy header khi `APP_TRUST_PROXY=true` (ưu tiên `CF-Connecting-IP`/`True-Client-IP` trên Render+Cloudflare, fallback sang `X-Forwarded-For` từ phải sang).
-* `auth.go` & `users.go`: Quản lý phiên bằng `rand.Text()` (lưu SHA-256 trong `sessions`), cookie `HttpOnly`/`Secure`/`SameSite=Lax`, xác thực luôn `JOIN` `sessions` + `users` (hiệu lực ngay khi đổi quyền/khóa), và tách riêng nhóm quản lý user cho `admin` (`users.go`) với helper `ensureNotLastActiveAdminTx` chống khóa/hạ quyền `admin` cuối cùng trong 1 transaction, kèm `CreateAdminFromEnv` khởi tạo admin đầu tiên không lộ mật khẩu.
+* `auth.go` & `users.go`: Quản lý phiên bằng `rand.Text()` (lưu SHA-256 trong `sessions`), cookie `HttpOnly`/`Secure`/`SameSite=Lax`, xác thực luôn `JOIN` `sessions` + `users` kết hợp bộ đệm phiên ngắn hạn 15s (kèm `cacheEpoch` chống race, xóa cache tức thì khi đăng xuất/đổi MK/đổi quyền/khóa tài khoản), và tách riêng nhóm quản lý user cho `admin` (`users.go`) với helper `ensureNotLastActiveAdminTx` chống khóa/hạ quyền `admin` cuối cùng trong 1 transaction, kèm `CreateAdminFromEnv` khởi tạo admin đầu tiên không lộ mật khẩu.
 
 ### `internal/web`
-* `templates.go` + `templates/` + `static/`: Nhúng toàn bộ HTML/CSS/JS vào binary qua `embed.FS` (tách CSS thành `style.css` / `components.css` / `dashboard.css` và JS thành 4 module IIFE độc lập `app.js`, `attachments.js`, `lightbox.js`, `datepicker.js`), tự động chống XSS bằng `html/template`, cắt cột `Detail` theo `rune` (`truncateRunes`), hiển thị gọn 9 cột trên Danh sách (`Date`, `Người yêu cầu`, `Phòng ban`, `Module`, `Summary`, `Detail`, `Status`, `PIC`, `Updated Date`, giữ `ID` ở trang Chi tiết & Excel 10 cột), và đệm đầu ra qua `bytes.Buffer` trước khi gửi HTTP.
+* `templates.go` + `templates/` + `static/`: Nhúng toàn bộ HTML/CSS/JS vào binary qua `embed.FS` (tách CSS thành `style.css` / `components.css` / `dashboard.css` và JS thành 4 module IIFE độc lập `app.js`, `attachments.js`, `lightbox.js`, `datepicker.js`), gắn `?v=<sha256-8>` + `ETag` + `Cache-Control: immutable` cho tài nguyên tĩnh (trả `304`), tự động chống XSS bằng `html/template`, cắt cột `Detail` theo `rune` (`truncateRunes`), hiển thị gọn 9 cột trên Danh sách (`Date`, `Người yêu cầu`, `Phòng ban`, `Module`, `Summary`, `Detail`, `Status`, `PIC`, `Updated Date`, giữ `ID` ở trang Chi tiết & Excel 10 cột), và đệm đầu ra qua `bytes.Buffer` trước khi gửi HTTP.
 * `middleware.go`: Middleware `requireAuth`, `requireAdmin` và bảo vệ CSRF bằng `http.CrossOriginProtection` chuẩn Go.
 * `server.go` + `handlers*.go`: Routing theo method trên `http.ServeMux`, tách handler theo nghiệp vụ (`handlers.go`, `handlers_auth.go`, `handlers_tasks.go`, `handlers_attachments.go`, `handlers_admin.go`), áp dụng PRG (`303 See Other`) sau mọi `POST` thành công, hỗ trợ `multipart/form-data` (nhiều tệp + `remove_attachment` lưu nguyên tử cùng việc, nới timeout qua `http.ResponseController`), `GET /attachments/{id}` (`inline` cho ảnh/PDF, `attachment` cho Word/Excel & `?download=1`, `nosniff`, tên tệp UTF-8 RFC 5987), trả đúng mã lỗi `400/401/403/404/409/413/429/500`, và gắn mặc định `GET /tasks/export` tới `internal/export`.
 * `server_test.go`: Bộ kiểm thử tích hợp end-to-end bằng `net/http/httptest` cho cả 3 vai trò (`viewer`, `member`, `admin`), CSRF, PRG `303`, Optimistic Locking `409`, upload/preview/download/xóa tệp đính kèm, đổi mật khẩu, SSE và tải file `.xlsx`.

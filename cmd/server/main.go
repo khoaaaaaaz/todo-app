@@ -249,6 +249,8 @@ func buildRootHandlerWithLimits(db *sql.DB, webHandler http.Handler, logger *slo
 
 	var h http.Handler = mux
 	h = maxBodyBytesMiddleware(maxBodyBytes, uploadLimit, h)
+	h = gzipMiddleware(h)
+	h = serverTimingMiddleware(h)
 	h = recoverMiddleware(logger, h)
 	h = securityHeadersMiddleware(h)
 	return h

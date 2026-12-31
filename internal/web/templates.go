@@ -2,9 +2,12 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -90,12 +93,44 @@ type errorPageData struct {
 }
 
 type templateRenderer struct {
-	pages  map[string]*template.Template
-	logger *slog.Logger
+	pages         map[string]*template.Template
+	staticVersion string
+	logger        *slog.Logger
+}
+
+// computeStaticVersion tạo mã băm ngắn (8 ký tự hex) từ toàn bộ nội dung static/* nhúng trong binary
+// để trình duyệt cache CSS/JS dài hạn và tự động làm mới ngay khi deploy phiên bản mới.
+func computeStaticVersion() string {
+	entries, err := fs.ReadDir(staticFS, "static")
+	if err != nil {
+		return ""
+	}
+	h := sha256.New()
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		data, err := fs.ReadFile(staticFS, "static/"+entry.Name())
+		if err != nil {
+			continue
+		}
+		h.Write([]byte(entry.Name()))
+		h.Write([]byte{0})
+		h.Write(data)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:8]
 }
 
 func newTemplateRenderer(logger *slog.Logger) (*templateRenderer, error) {
+	staticVer := computeStaticVersion()
 	funcs := template.FuncMap{
+		"assetURL": func(path string) string {
+			if staticVer == "" {
+				return path
+			}
+			return path + "?v=" + staticVer
+		},
 		"truncateRunes":  truncateRunes,
 		"initial":        initial,
 		"statusClass":    statusClass,
@@ -117,8 +152,9 @@ func newTemplateRenderer(logger *slog.Logger) (*templateRenderer, error) {
 	}
 
 	return &templateRenderer{
-		pages:  pages,
-		logger: logger,
+		pages:         pages,
+		staticVersion: staticVer,
+		logger:        logger,
 	}, nil
 }
 
