@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} — Quản lý công việc</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/components.css">
+  <link rel="stylesheet" href="/static/dashboard.css">
 </head>
 <body>
   {{if .HasUser}}
@@ -53,16 +55,20 @@
       <div class="lightbox-header">
         <span id="att-lightbox-title" class="lightbox-title"></span>
         <div class="lightbox-actions">
-          <a id="att-lightbox-download" class="btn btn-sm" href="#">Tải xuống</a>
+          <button type="button" id="att-lightbox-zoom" class="btn btn-sm">Phóng to 100%</button>
+          <a id="att-lightbox-download" class="btn btn-sm btn-primary" href="#">Tải xuống</a>
           <button type="button" class="btn btn-sm btn-ghost lightbox-close" data-lightbox-close aria-label="Đóng">×</button>
         </div>
       </div>
-      <div class="lightbox-body">
+      <div id="att-lightbox-body" class="lightbox-body">
         <img id="att-lightbox-img" src="" alt="">
       </div>
     </div>
   </div>
   <script src="/static/app.js" defer></script>
+  <script src="/static/attachments.js" defer></script>
+  <script src="/static/lightbox.js" defer></script>
+  <script src="/static/datepicker.js" defer></script>
   {{end}}
 </body>
 </html>

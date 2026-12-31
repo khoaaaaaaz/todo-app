@@ -863,9 +863,20 @@ func TestWeb_AttachmentsUploadPreviewDownloadAndRBAC(t *testing.T) {
 		!strings.Contains(recEditUI.Body.String(), `name="remove_attachment" value="`+pdfAtt.ID+`"`) {
 		t.Errorf("GET /tasks/2026.12.30.001/edit thiếu form multipart hoặc checkbox đánh dấu xóa đính kèm")
 	}
-	recJS := doGet(env.server, "/static/app.js", khoaCookie)
-	if recJS.Code != http.StatusOK || !strings.Contains(recJS.Body.String(), "DataTransfer") || !strings.Contains(recJS.Body.String(), "att-lightbox") {
-		t.Errorf("GET /static/app.js thiếu logic DataTransfer hoặc Lightbox")
+	for _, asset := range []struct {
+		path   string
+		needle string
+	}{
+		{"/static/attachments.js", "DataTransfer"},
+		{"/static/lightbox.js", "att-lightbox"},
+		{"/static/datepicker.js", "dp-popover"},
+		{"/static/components.css", ".upload-modal"},
+		{"/static/dashboard.css", ".kpi-grid"},
+	} {
+		recAsset := doGet(env.server, asset.path, khoaCookie)
+		if recAsset.Code != http.StatusOK || !strings.Contains(recAsset.Body.String(), asset.needle) {
+			t.Errorf("GET %s thiếu nội dung %q (status=%d)", asset.path, asset.needle, recAsset.Code)
+		}
 	}
 
 	// 4. Kiểm tra GET /attachments/{id}: chưa đăng nhập bị 303 -> /login

@@ -10,6 +10,7 @@ docs
 *.exe
 *.test
 *.out
+*.xlsx
 coverage.out
 final_go_plan.md
 README.md

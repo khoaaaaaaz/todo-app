@@ -285,6 +285,7 @@ func (s *SQLiteStorage) GetAttachment(ctx context.Context, id string) (model.Att
 }
 
 // CountAttachmentsByTask trả về số lượng tệp đính kèm theo từng task_id (không đọc cột data).
+// Tự chia lô tối đa 200 ID mỗi truy vấn để không bao giờ chạm giới hạn tham số SQLite/Turso.
 func (s *SQLiteStorage) CountAttachmentsByTask(ctx context.Context, taskIDs []string) (map[string]int, error) {
 	cleanIDs := dedupeIDs(taskIDs)
 	counts := make(map[string]int, len(cleanIDs))
@@ -292,34 +293,44 @@ func (s *SQLiteStorage) CountAttachmentsByTask(ctx context.Context, taskIDs []st
 		return counts, nil
 	}
 
-	placeholders := make([]string, len(cleanIDs))
-	args := make([]any, len(cleanIDs))
-	for i, id := range cleanIDs {
-		placeholders[i] = "?"
-		args[i] = id
-	}
-
-	query := `SELECT task_id, COUNT(*) FROM task_attachments WHERE task_id IN (` + strings.Join(placeholders, ",") + `) GROUP BY task_id`
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("không thể đếm tệp đính kèm theo công việc: %w", err)
-	}
-	defer func() {
-		_ = rows.Close()
-	}()
-
-	for rows.Next() {
-		var (
-			taskID string
-			count  int
-		)
-		if err := rows.Scan(&taskID, &count); err != nil {
-			return nil, fmt.Errorf("không thể đọc số lượng tệp đính kèm: %w", err)
+	const batchSize = 200
+	for start := 0; start < len(cleanIDs); start += batchSize {
+		end := start + batchSize
+		if end > len(cleanIDs) {
+			end = len(cleanIDs)
 		}
-		counts[taskID] = count
+		batch := cleanIDs[start:end]
+
+		placeholders := make([]string, len(batch))
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+
+		query := `SELECT task_id, COUNT(*) FROM task_attachments WHERE task_id IN (` + strings.Join(placeholders, ",") + `) GROUP BY task_id`
+		rows, err := s.db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return nil, fmt.Errorf("không thể đếm tệp đính kèm theo công việc: %w", err)
+		}
+
+		for rows.Next() {
+			var (
+				taskID string
+				count  int
+			)
+			if err := rows.Scan(&taskID, &count); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("không thể đọc số lượng tệp đính kèm: %w", err)
+			}
+			counts[taskID] = count
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("lỗi khi duyệt số lượng tệp đính kèm: %w", err)
+		}
+		_ = rows.Close()
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("lỗi khi duyệt số lượng tệp đính kèm: %w", err)
-	}
+
 	return counts, nil
 }

@@ -162,7 +162,10 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 				t.Errorf("template %s không escape XSS payload: %s", tc.page, body)
 			}
 			if tc.page == "tasks_list.html" {
-				cols := []string{"<th>ID</th>", "<th>Date</th>", "<th>Người yêu cầu</th>", "<th>Phòng ban</th>", "<th>Module</th>", "<th>Summary</th>", "<th>Detail</th>", "<th>Status</th>", "<th>PIC</th>", "<th>Updated Date</th>"}
+				if strings.Contains(body, "<th>ID</th>") {
+					t.Errorf("tasks_list.html không nên hiển thị cột ID ở bảng danh sách")
+				}
+				cols := []string{"<th>Date</th>", "<th>Người yêu cầu</th>", "<th>Phòng ban</th>", "<th>Module</th>", "<th>Summary</th>", "<th>Detail</th>", "<th>Status</th>", "<th>PIC</th>", "<th>Updated Date</th>"}
 				prevIdx := -1
 				for _, col := range cols {
 					idx := strings.Index(body, col)
@@ -180,14 +183,14 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 				}
 			}
 			if tc.page == "task_form.html" {
-				for _, needle := range []string{`enctype="multipart/form-data"`, `name="version" value="3"`, `name="requester"`, `name="department"`, `name="attachments"`, `name="remove_attachment"`, `data-att-toggle="att-img"`} {
+				for _, needle := range []string{`enctype="multipart/form-data"`, `name="version" value="3"`, `name="requester"`, `name="department"`, `name="attachments"`, `name="remove_attachment"`, `data-att-toggle="att-img"`, `id="att-open-modal-btn"`, `id="att-upload-modal"`} {
 					if !strings.Contains(body, needle) {
 						t.Errorf("task_form.html thiếu trường bắt buộc %s", needle)
 					}
 				}
 			}
 			if tc.page == "task_detail.html" {
-				for _, needle := range []string{"Nguyễn Văn An", "Phòng Kế Toán", `data-lightbox-src="/attachments/att-img"`, `href="/attachments/att-pdf" target="_blank"`, `href="/attachments/att-xls?download=1"`, `id="att-lightbox"`} {
+				for _, needle := range []string{"Nguyễn Văn An", "Phòng Kế Toán", `data-lightbox-src="/attachments/att-img"`, `href="/attachments/att-pdf" target="_blank"`, `href="/attachments/att-xls?download=1"`, `id="att-lightbox"`, `id="att-lightbox-zoom"`} {
 					if !strings.Contains(body, needle) {
 						t.Errorf("task_detail.html thiếu thông tin %q", needle)
 					}

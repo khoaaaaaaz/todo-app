@@ -69,7 +69,6 @@
     <table>
       <thead>
         <tr>
-          <th>ID</th>
           <th>Date</th>
           <th>Người yêu cầu</th>
           <th>Phòng ban</th>
@@ -85,25 +84,24 @@
       <tbody>
         {{range .Tasks}}
         <tr>
-          <td class="mono"><a class="id-link" href="/tasks/{{.ID}}">{{.ID}}</a></td>
-          <td class="mono">{{.Date}}</td>
+          <td class="cell-date">{{.Date}}</td>
           <td class="cell-requester">{{if .Requester}}{{.Requester}}{{else}}<span class="empty-text">—</span>{{end}}</td>
-          <td class="cell-dept">{{if .Department}}<span class="dept-chip">{{.Department}}</span>{{else}}<span class="empty-text">—</span>{{end}}</td>
+          <td class="cell-dept">{{if .Department}}{{.Department}}{{else}}<span class="empty-text">—</span>{{end}}</td>
           <td class="cell-module">{{if .Module}}{{.Module}}{{else}}<span class="empty-text">—</span>{{end}}</td>
           <td class="cell-summary">
-            <a href="/tasks/{{.ID}}">{{.Summary}}</a>
+            <a class="summary-link" href="/tasks/{{.ID}}">{{.Summary}}</a>
             {{$attCount := index $.AttachmentCounts .ID}}
             {{if gt $attCount 0}}
             <span class="att-badge" title="{{$attCount}} tệp đính kèm">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
               {{$attCount}}
             </span>
             {{end}}
           </td>
-          <td class="cell-detail">{{truncateRunes .Detail 60}}</td>
-          <td><span class="badge {{statusClass .Status}}">{{.Status}}</span></td>
-          <td>{{.PIC}}</td>
-          <td class="mono">{{.UpdatedDate}}</td>
+          <td class="cell-detail">{{if .Detail}}{{truncateRunes .Detail 55}}{{else}}<span class="empty-text">—</span>{{end}}</td>
+          <td class="cell-status"><span class="badge {{statusClass .Status}}">{{.Status}}</span></td>
+          <td class="cell-pic">{{if .PIC}}{{.PIC}}{{else}}<span class="empty-text">—</span>{{end}}</td>
+          <td class="cell-updated">{{.UpdatedDate}}</td>
           <td class="cell-actions">
             <div class="actions">
               <a class="btn btn-sm btn-ghost" href="/tasks/{{.ID}}">Xem</a>
