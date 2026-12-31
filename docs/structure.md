@@ -143,8 +143,8 @@ todo-app/
 
 ### `cmd/server`
 * Điểm khởi chạy duy nhất lắp ghép toàn bộ `config → storage → service + auth + export → web`.
-* Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt `default-src 'self'; img-src 'self' blob:`, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `maxBodyBytesMiddleware` (`1 MiB` mặc định, `26 MiB` riêng cho multipart `/tasks` & `/tasks/{id}/edit`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
+* Bọc ngoài cùng bằng `securityHeadersMiddleware` (CSP chặt `default-src 'self'; img-src 'self' blob:`, `nosniff`, `DENY`, `Referrer-Policy`), `recoverMiddleware`, `serverTimingMiddleware` (`Server-Timing: app;dur=...`), `gzipMiddleware` (`gzip.BestSpeed` + `sync.Pool`, bỏ qua SSE, chuyển hướng `3xx`, `/attachments/` & `/tasks/export`), `maxBodyBytesMiddleware` (`1 MiB` mặc định, `26 MiB` riêng cho multipart `/tasks` & `/tasks/{id}/edit`), endpoint `GET /healthz` (`SELECT 1` với timeout, trả `200`/`503`), đầy đủ timeout `http.Server` và graceful shutdown qua `signal.NotifyContext`.
 * Hỗ trợ chế độ CLI `-create-admin` (đọc env vars không in/log mật khẩu) và `-backup <file>` (`VACUUM INTO` cho SQLite cục bộ).
 
-## Trạng thái hoàn thiện (`v2.0.0` — Live trên Render Free + Turso Singapore)
-* Đã hoàn thiện toàn bộ Phần 1 → 13 (Business Task App UI gọn gàng, ẩn cột `ID` trên bảng Danh sách, bộ chọn lịch tiếng Việt, thẻ đính kèm Microsoft Teams dạng icon + modal upload Google Drive + Lightbox, Dashboard KPI + ma trận `Module × Status`, tái cấu trúc mã nguồn gọn nhẹ) và triển khai chính thức tại `https://todo-maker.onrender.com` (tag **`v2.0.0`**).
+## Trạng thái hoàn thiện (`v2.0.1` — Live trên Render Free + Turso Singapore)
+* Đã hoàn thiện toàn bộ Phần 1 → 13 (Business Task App UI gọn gàng, ẩn cột `ID` trên bảng Danh sách, bộ chọn lịch tiếng Việt, thẻ đính kèm Microsoft Teams dạng icon + modal upload Google Drive + Lightbox, Dashboard KPI + ma trận `Module × Status`, tái cấu trúc mã nguồn gọn nhẹ) kèm bản tối ưu hiệu năng `v2.0.1` cho Render Free + Turso Cloud, triển khai tại `https://todo-maker.onrender.com`.

@@ -26,6 +26,7 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Hoàn thành** | Nhánh `v2`: Xong **11.1** (Model/Validator + lưu nguyên tử 1-tx + Turso 5 MiB PASS 5.83s), **11.2** (Service RBAC + `26 MiB` multipart + timeout + `GET /attachments/{id}`), & **11.3** (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
 | **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Hoàn thành** | Nhánh `v2`: Xong **12.1** (`DashboardStats` + Service RBAC) & **12.2** (`/admin/dashboard` KPI, thanh tiến độ thuần CSS, ma trận `Module × Status` + `httptest`) |
 | **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Hoàn thành** | Đã test migration `002` trên bản sao Turso (`V2-06`), merge PR `#9` (`v2` → `main`), deploy thủ công lên Render Free + Turso Singapore và kiểm chứng live (`V2-07`, `FILE-06`, `V2-08`); gắn tag `v2.0.0` |
+| **Tối ưu (`v2.0.1`)** | Tăng tốc `Danh sách` & Tạo/Sửa việc trên Render + Turso | **Hoàn thành** | 1 truy vấn `LEFT JOIN`, session cache 15s xóa tức thì, gộp lô đính kèm, tải song song, `?v=<hash>` + `ETag`/`immutable`, `gzip` & `Server-Timing` |
 
 ---
 

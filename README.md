@@ -9,6 +9,7 @@
   1. Bổ sung trường **`Người yêu cầu`** và **`Phòng ban`** hiển thị ngay cạnh cột `Date` (bảng web gọn gàng ẩn cột `ID` kèm bộ chọn lịch tiếng Việt & bộ lọc tiếng Việt, xuất Excel `.xlsx` đủ 10 cột `A`..`J`).
   2. Hỗ trợ **`File đính kèm`** kiểu Microsoft Teams trên cả form Thêm & Sửa (nút **Thêm tệp** mở modal kéo-thả kiểu Google Drive, cộng dồn qua `DataTransfer`, tối đa **5 MiB/tệp**, tối đa **5 tệp/việc**; định dạng **PDF, DOC/DOCX, XLS/XLSX, PNG, JPEG** kiểm tra magic bytes; lưu nguyên tử cùng việc trong 1 transaction vào bảng `task_attachments`; mọi tệp hiển thị dạng thẻ icon gọn gàng, bấm vào **ảnh mở Lightbox phóng to & PDF xem trực tiếp**, **Word/Excel tải xuống**, mọi tệp đều có nút tải xuống; nút `×` đánh dấu xóa có hoàn tác trên trang Sửa).
   3. **Dashboard thống kê dành riêng cho `admin`** (`/admin/dashboard`): 5 thẻ KPI tóm tắt, biểu đồ thanh thuần CSS theo `Status` và bảng ma trận `Module × Status` liên kết lọc thẳng sang `/tasks`.
+* **Tối ưu hiệu năng `v2.0.1` (Render Free + Turso Cloud):** Gộp truy vấn Danh sách thành 1 câu lệnh `LEFT JOIN`, bộ đệm phiên ngắn hạn 15s tự xóa tức thì khi đổi quyền/khóa/đăng xuất, gộp lô `INSERT`/`DELETE` tệp đính kèm, tải song song Chi tiết/Sửa, tối ưu HTTP/2 keep-alive cho Turso, cache bất biến tài nguyên tĩnh (`?v=<sha256>` + `ETag` + `304`), nén nhanh `gzip` và gắn `Server-Timing`.
 
 ## Công nghệ sử dụng
 
