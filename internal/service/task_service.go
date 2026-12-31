@@ -26,9 +26,10 @@ func loadVietnamLocation() *time.Location {
 // TaskService điều phối quy tắc nghiệp vụ, phân quyền, múi giờ Việt Nam và audit log cho công việc.
 // Tuyệt đối không lưu actor làm field của struct để an toàn khi phục vụ nhiều request đồng thời.
 type TaskService struct {
-	store  storage.Storage
-	now    func() time.Time
-	logger *slog.Logger
+	store    storage.Storage
+	attStore storage.AttachmentStorage
+	now      func() time.Time
+	logger   *slog.Logger
 }
 
 // NewTaskService khởi tạo TaskService với Dependency Injection.
@@ -43,10 +44,12 @@ func NewTaskService(store storage.Storage, now func() time.Time, logger *slog.Lo
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
+	attStore, _ := store.(storage.AttachmentStorage)
 	return &TaskService{
-		store:  store,
-		now:    now,
-		logger: logger,
+		store:    store,
+		attStore: attStore,
+		now:      now,
+		logger:   logger,
 	}
 }
 
@@ -58,8 +61,42 @@ func canRead(actor model.User) bool {
 	return !actor.Disabled && actor.Role.IsValid()
 }
 
+func (s *TaskService) nowVNTimestamp() string {
+	return s.now().In(vnLocation).Format(time.RFC3339)
+}
+
+func (s *TaskService) prepareServiceAttachments(actor model.User, raw []model.Attachment) ([]model.Attachment, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	uploader := model.NormalizeUsername(actor.Username)
+	createdAt := s.nowVNTimestamp()
+	prepared := make([]model.Attachment, 0, len(raw))
+	for _, att := range raw {
+		cleanName, contentType, err := model.ValidateAttachment(att.Filename, att.Data)
+		if err != nil {
+			return nil, err
+		}
+		prepared = append(prepared, model.Attachment{
+			ID:          att.ID,
+			Filename:    cleanName,
+			ContentType: contentType,
+			SizeBytes:   int64(len(att.Data)),
+			Data:        att.Data,
+			UploadedBy:  uploader,
+			CreatedAt:   createdAt,
+		})
+	}
+	return prepared, nil
+}
+
 // Add kiểm tra quyền, gán mặc định Date/Status/UpdatedDate/CreatedBy, kiểm tra hợp lệ và lưu mới.
 func (s *TaskService) Add(ctx context.Context, actor model.User, t model.Task) (model.Task, error) {
+	return s.AddWithAttachments(ctx, actor, t, nil)
+}
+
+// AddWithAttachments kiểm tra quyền, validate toàn bộ công việc và tệp đính kèm, sau đó lưu nguyên tử trong 1 transaction.
+func (s *TaskService) AddWithAttachments(ctx context.Context, actor model.User, t model.Task, attachments []model.Attachment) (model.Task, error) {
 	if !model.CanAdd(actor) {
 		s.logger.Warn("từ chối thêm công việc",
 			"action", "task.add",
@@ -75,6 +112,9 @@ func (s *TaskService) Add(ctx context.Context, actor model.User, t model.Task) (
 		t.Date = today
 	}
 
+	t.Requester = strings.TrimSpace(t.Requester)
+	t.Department = strings.TrimSpace(t.Department)
+
 	t.Status = model.Status(strings.TrimSpace(string(t.Status)))
 	if t.Status == "" {
 		t.Status = model.StatusNew
@@ -88,8 +128,23 @@ func (s *TaskService) Add(ctx context.Context, actor model.User, t model.Task) (
 	if err := t.Validate(); err != nil {
 		return model.Task{}, err
 	}
+	if len(attachments) > model.MaxAttachmentsPerTask {
+		return model.Task{}, model.ErrTooManyAttachments
+	}
+	prepared, err := s.prepareServiceAttachments(actor, attachments)
+	if err != nil {
+		return model.Task{}, err
+	}
 
-	created, err := s.store.Add(ctx, t)
+	var created model.Task
+	if len(prepared) == 0 && s.attStore == nil {
+		created, err = s.store.Add(ctx, t)
+	} else {
+		if s.attStore == nil {
+			return model.Task{}, fmt.Errorf("storage không hỗ trợ tệp đính kèm")
+		}
+		created, err = s.attStore.AddWithAttachments(ctx, t, prepared)
+	}
 	if err != nil {
 		return model.Task{}, err
 	}
@@ -99,6 +154,7 @@ func (s *TaskService) Add(ctx context.Context, actor model.User, t model.Task) (
 		"actor", actor.Username,
 		"role", string(actor.Role),
 		"task_id", created.ID,
+		"attachments_added", len(prepared),
 	)
 	return created, nil
 }
@@ -129,6 +185,11 @@ func (s *TaskService) List(ctx context.Context, actor model.User, f model.Filter
 // Update kiểm tra quyền dựa trên bản ghi hiện có trong Storage, giữ nguyên ID và CreatedBy,
 // cập nhật UpdatedDate theo giờ Việt Nam và ghi audit log.
 func (s *TaskService) Update(ctx context.Context, actor model.User, t model.Task) error {
+	return s.UpdateWithAttachments(ctx, actor, t, nil, nil)
+}
+
+// UpdateWithAttachments cập nhật công việc cùng thêm/xóa tệp đính kèm trong 1 transaction.
+func (s *TaskService) UpdateWithAttachments(ctx context.Context, actor model.User, t model.Task, add []model.Attachment, removeIDs []string) error {
 	t.ID = strings.TrimSpace(t.ID)
 	if t.ID == "" {
 		return fmt.Errorf("%w: ID không được để trống", model.ErrInvalidInput)
@@ -153,14 +214,28 @@ func (s *TaskService) Update(ctx context.Context, actor model.User, t model.Task
 	t.ID = existing.ID
 	t.CreatedBy = existing.CreatedBy
 	t.Date = strings.TrimSpace(t.Date)
+	t.Requester = strings.TrimSpace(t.Requester)
+	t.Department = strings.TrimSpace(t.Department)
 	t.Status = model.Status(strings.TrimSpace(string(t.Status)))
 	t.UpdatedDate = s.todayVN()
 
 	if err := t.Validate(); err != nil {
 		return err
 	}
+	prepared, err := s.prepareServiceAttachments(actor, add)
+	if err != nil {
+		return err
+	}
 
-	if err := s.store.Update(ctx, t); err != nil {
+	if len(prepared) == 0 && len(removeIDs) == 0 && s.attStore == nil {
+		err = s.store.Update(ctx, t)
+	} else {
+		if s.attStore == nil {
+			return fmt.Errorf("storage không hỗ trợ tệp đính kèm")
+		}
+		err = s.attStore.UpdateWithAttachments(ctx, t, prepared, removeIDs)
+	}
+	if err != nil {
 		return err
 	}
 
@@ -169,8 +244,69 @@ func (s *TaskService) Update(ctx context.Context, actor model.User, t model.Task
 		"actor", actor.Username,
 		"role", string(actor.Role),
 		"task_id", t.ID,
+		"attachments_added", len(prepared),
+		"attachments_removed", len(removeIDs),
 	)
 	return nil
+}
+
+// ListAttachments trả danh sách siêu dữ liệu tệp đính kèm của một công việc (không đọc BLOB).
+func (s *TaskService) ListAttachments(ctx context.Context, actor model.User, taskID string) ([]model.Attachment, error) {
+	if !canRead(actor) {
+		return nil, model.ErrForbidden
+	}
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return nil, fmt.Errorf("%w: ID không được để trống", model.ErrInvalidInput)
+	}
+	if s.attStore == nil {
+		return nil, nil
+	}
+	return s.attStore.ListAttachments(ctx, taskID)
+}
+
+// GetAttachment trả đầy đủ siêu dữ liệu và nội dung tệp đính kèm cho người dùng hợp lệ.
+func (s *TaskService) GetAttachment(ctx context.Context, actor model.User, id string) (model.Attachment, error) {
+	if !canRead(actor) {
+		return model.Attachment{}, model.ErrForbidden
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return model.Attachment{}, fmt.Errorf("%w: ID tệp đính kèm không được để trống", model.ErrInvalidInput)
+	}
+	if s.attStore == nil {
+		return model.Attachment{}, model.ErrNotFound
+	}
+	return s.attStore.GetAttachment(ctx, id)
+}
+
+// CountAttachmentsByTask trả số lượng tệp đính kèm theo từng công việc (không đọc BLOB).
+func (s *TaskService) CountAttachmentsByTask(ctx context.Context, actor model.User, taskIDs []string) (map[string]int, error) {
+	if !canRead(actor) {
+		return nil, model.ErrForbidden
+	}
+	if s.attStore == nil || len(taskIDs) == 0 {
+		return map[string]int{}, nil
+	}
+	return s.attStore.CountAttachmentsByTask(ctx, taskIDs)
+}
+
+// Dashboard tổng hợp số liệu thống kê theo Module và Status — chỉ dành riêng cho vai trò admin.
+func (s *TaskService) Dashboard(ctx context.Context, actor model.User) (model.DashboardStats, error) {
+	if !model.CanManageUsers(actor) {
+		s.logger.Warn("từ chối xem dashboard",
+			"action", "dashboard.view",
+			"actor", actor.Username,
+			"role", string(actor.Role),
+		)
+		return model.DashboardStats{}, model.ErrForbidden
+	}
+
+	tasks, err := s.store.List(ctx, model.Filter{})
+	if err != nil {
+		return model.DashboardStats{}, err
+	}
+	return model.BuildDashboardStats(tasks), nil
 }
 
 // Delete kiểm tra quyền dựa trên bản ghi hiện có trong Storage, xóa công việc và ghi audit log.

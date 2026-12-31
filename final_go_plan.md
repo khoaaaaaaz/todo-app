@@ -38,7 +38,7 @@ Agent **phải** tuân thủ đúng quy trình sau cho **từng phần** (không
 
 ## 1. Phạm vi & Thư viện
 
-* **Sản phẩm:** Ứng dụng web quản lý công việc, hỗ trợ nhiều người dùng, đăng nhập, phiên, phân quyền, xuất Excel `.xlsx`, deploy miễn phí không cần thẻ ngân hàng trên **Render Free + Turso Free**.
+* **Sản phẩm:** Ứng dụng web quản lý công việc doanh nghiệp (phong cách gọn gàng, hiện đại như Todoist / ClickUp / Google Tasks), hỗ trợ nhiều người dùng, đăng nhập, phiên, phân quyền, theo dõi `Người yêu cầu` & `Phòng ban`, đính kèm tệp/ảnh kiểu Microsoft Teams, Dashboard thống kê cho `admin`, cập nhật danh sách trực tiếp (SSE), xuất Excel `.xlsx`, deploy miễn phí không cần thẻ ngân hàng trên **Render Free + Turso Free**.
 * **Thư viện sử dụng:**
   * Thư viện chuẩn của Go (Standard Library).
   * `modernc.org/sqlite`: Driver SQLite thuần Go (`CGO_ENABLED=0`) dùng cho môi trường dev cục bộ và chạy Unit Test.
@@ -51,17 +51,19 @@ Agent **phải** tuân thủ đúng quy trình sau cho **từng phần** (không
 
 | Hạng mục | Quy tắc chính thức |
 | :--- | :--- |
-| **Ngôn ngữ & Cột** | Giao diện, thông báo lỗi bằng tiếng Việt có dấu; giữ nguyên 8 tên cột tiếng Anh (`ID`, `Date`, `Module`, `Summary`, `Detail`, `Status`, `PIC`, `Updated Date`) |
+| **Ngôn ngữ & Cột** | Giao diện, thông báo lỗi bằng tiếng Việt có dấu; giữ nguyên 8 tên cột tiếng Anh (`ID`, `Date`, `Module`, `Summary`, `Detail`, `Status`, `PIC`, `Updated Date`) và bổ sung 2 cột **`Người yêu cầu`**, **`Phòng ban`** nằm **ngay sau cột `Date`** (thứ tự hiển thị & Excel: `ID`, `Date`, `Người yêu cầu`, `Phòng ban`, `Module`, `Summary`, `Detail`, `Status`, `PIC`, `Updated Date`) |
 | **`Date` & Múi giờ** | Định dạng `YYYY-MM-DD`; để trống tự lấy ngày hôm nay theo múi giờ **`Asia/Ho_Chi_Minh`** (nhúng `time/tzdata` ngay từ tầng Service) |
 | **`Updated Date`** | Định dạng `YYYY-MM-DD` (giờ Việt Nam); tự động gán khi thêm mới hoặc sửa |
 | **`ID`** | `YYYY.MM.DD.NNN` theo `Date` của việc; `NNN` từ `001` đến `999`; không dùng lại sau khi xóa; vượt `999`/ngày trả `ErrLimit` và **không** tăng bộ đếm |
 | **Sửa `Date`** | Cho phép sửa nhưng giữ nguyên `ID` ban đầu |
-| **Bắt buộc** | `Summary` không rỗng; `Status` thuộc 6 giá trị (`New`, `In Progress`, `Waiting`, `Pending`, `Done`, `Cancel`), mặc định `New` |
-| **Lọc (`Filter`)** | Kết hợp `AND`; tiêu chí trống thì bỏ qua; `Date`/`Status` sai định dạng thì báo lỗi; `Module` khớp **chuỗi con, không phân biệt hoa thường** (hỗ trợ tiếng Việt có dấu) |
+| **Bắt buộc** | `Summary` không rỗng; `Status` thuộc 6 giá trị (`New`, `In Progress`, `Waiting`, `Pending`, `Done`, `Cancel`), mặc định `New`; `Người yêu cầu`, `Phòng ban`, `Module`, `Detail`, `PIC` cho phép trống |
+| **Lọc (`Filter`)** | Kết hợp `AND`; tiêu chí trống thì bỏ qua; `Date`/`Status` sai định dạng thì báo lỗi; `Module` (và `Phòng ban`, `Người yêu cầu` nếu có) khớp **chuỗi con, không phân biệt hoa thường** (hỗ trợ tiếng Việt có dấu) |
 | **Sắp xếp** | Giảm dần theo `ID` (`ORDER BY id DESC`) cả trên Web lẫn Excel |
 | **Chống sửa trùng** | Optimistic Locking dựa trên cột `version`; người lưu sau nhận `ErrConflict` (HTTP 409) |
-| **An toàn Web** | Mọi thao tác thay đổi dữ liệu (Thêm, Sửa, Xóa, Đăng xuất, Đổi MK, Quản lý user) **bắt buộc dùng `POST`**, bảo vệ bằng `http.CrossOriginProtection`, phản hồi theo mẫu **PRG (`303 See Other`)** để bấm F5 không gửi trùng form |
-| **Export Excel** | Xuất `.xlsx` đúng theo bộ lọc đang xem, tên `tasks_YYYYMMDD_HHMMSS.xlsx`; lọc bỏ ký tự điều khiển XML 1.0 trước khi escape |
+| **An toàn Web** | Mọi thao tác thay đổi dữ liệu (Thêm, Sửa, Xóa, Đính kèm/Xóa file, Đăng xuất, Đổi MK, Quản lý user) **bắt buộc dùng `POST`**, bảo vệ bằng `http.CrossOriginProtection`, phản hồi theo mẫu **PRG (`303 See Other`)**, flash cookie 1 lần (`todo_flash`) chỉ hiện cho người vừa thao tác, cập nhật trực tiếp qua SSE (`GET /tasks/events`) |
+| **File đính kèm** | Hỗ trợ tải lên nhiều tệp ở cả trang **Thêm** và **Sửa** với thẻ đính kèm kiểu **Microsoft Teams**; tối đa **5 MiB/tệp**, tối đa **5 tệp/việc**; chỉ cho phép **PDF, DOC/DOCX, XLS/XLSX, PNG, JPEG** (kiểm tra cả phần mở rộng lẫn nội dung magic bytes, cấm tuyệt đối SVG/HTML/JS/EXE); lưu trong bảng `task_attachments` (bền vững trên cả SQLite cục bộ và Turso Cloud vì Render Free không có ổ đĩa bền vững); **ảnh và PDF** bấm vào để xem trực tiếp, **Word và Excel** chỉ tải xuống (không nối Google Docs/Sheets); mọi tệp có nút **tải xuống** |
+| **Dashboard (`admin`)** | Chỉ vai trò `admin` được xem (`/admin/dashboard`); hiển thị tóm tắt KPI tổng quan, thống kê số yêu cầu theo **Status** và ma trận theo **Module × Status** kèm liên kết lọc nhanh sang danh sách |
+| **Export Excel** | Xuất `.xlsx` đúng theo bộ lọc đang xem (đủ 10 cột gồm `Người yêu cầu` và `Phòng ban` ngay sau `Date`), tên `tasks_YYYYMMDD_HHMMSS.xlsx`; lọc bỏ ký tự điều khiển XML 1.0 trước khi escape |
 
 ---
 
@@ -69,11 +71,12 @@ Agent **phải** tuân thủ đúng quy trình sau cho **từng phần** (không
 
 | Hành động | `viewer` | `member` | `admin` |
 | :--- | :---: | :---: | :---: |
-| Xem danh sách, lọc, chi tiết, export `.xlsx` | Có | Có | Có |
+| Xem danh sách, lọc, chi tiết, xem/tải file đính kèm, export `.xlsx` | Có | Có | Có |
 | Đổi mật khẩu của chính mình | Có | Có | Có |
-| Thêm việc mới | Không | Có | Có |
-| Sửa, xóa việc do chính mình tạo | Không | Có | Có |
-| Sửa, xóa việc của người khác | Không | Không | Có |
+| Thêm việc mới (kèm tải lên file đính kèm) | Không | Có | Có |
+| Sửa, xóa việc và file đính kèm của việc do chính mình tạo | Không | Có | Có |
+| Sửa, xóa việc và file đính kèm của người khác | Không | Không | Có |
+| Xem Dashboard thống kê theo Module & Status (`/admin/dashboard`) | Không | Không | Có |
 | Quản lý người dùng (tạo, đổi quyền, khóa/mở, đặt lại mật khẩu) | Không | Không | Có |
 
 **Quy tắc tài khoản bắt buộc:**
@@ -121,10 +124,11 @@ type Storage interface {
 }
 ```
 
-### 5 bảng Database (SQLite / Turso libSQL)
+### 6 bảng Database (SQLite / Turso libSQL)
 | Bảng | Cột chính |
 | :--- | :--- |
-| `tasks` | `id` (PK), `date`, `module`, `summary`, `detail`, `status`, `pic`, `updated_date`, `created_by`, `version` |
+| `tasks` | `id` (PK), `date`, `requester`, `department`, `module`, `summary`, `detail`, `status`, `pic`, `updated_date`, `created_by`, `version` |
+| `task_attachments` | `id` (PK), `task_id` (FK → `tasks.id ON DELETE CASCADE`), `filename`, `content_type`, `size_bytes`, `data` (`BLOB`), `uploaded_by`, `created_at` |
 | `counters` | `date` (PK), `seq` |
 | `users` | `username` (PK), `password_hash`, `salt`, `role`, `disabled` |
 | `sessions` | `token_hash` (PK), `username` (FK), `expires_at` |
@@ -132,7 +136,7 @@ type Storage interface {
 
 ---
 
-## 5. Lộ trình 9 phần (kèm Unit Test & GitHub Checkpoint)
+## 5. Lộ trình thực thi — Giai đoạn 1 (`v1.0.0`: Phần 1 → 9, ĐÃ HOÀN THÀNH)
 
 ### Phần 1: Hoàn thiện tầng Model (`internal/model`)
 * **Làm:**
@@ -259,6 +263,95 @@ type Storage interface {
 
 ---
 
-## 6. Phụ lục: Thêm CLI khi cần
+## 6. Lộ trình nâng cấp — Giai đoạn 2 (`v2.0.0`: Phần 10 → 13)
+
+> Giữ nguyên 100% các quy tắc nghiệp vụ, phân quyền, bảo mật và bài test của `v1.0.0`; mỗi phần tiếp tục chia nhỏ theo từng bước, test xanh + giải thích sâu + GitHub Checkpoint.
+
+**Quy tắc nhánh và deploy:** tắt **auto-deploy** trên Render trước khi bắt đầu. Xóa các nhánh `feat/*` đã merge xong từ Giai đoạn 1, tạo **1 nhánh `v2` duy nhất** từ `main` để thực hiện lần lượt Phần 10 → 13 (mỗi bước commit + push lên `v2` để CI kiểm tra xanh). Chỉ merge `v2` vào `main` và deploy thủ công ở Phần 13.
+
+---
+
+### Phần 10: Bổ sung trường `Người yêu cầu` & `Phòng ban` (Model → Migration `002` → Storage → Service → Web → Export)
+* **Bước 10.1 — Tầng Model, Migration `002`, Storage & Service:**
+  * Bổ sung `Task.Requester` (`json:"requester"`) và `Task.Department` (`json:"department"`) vào `internal/model/task.go`; mở rộng `model.Filter` hỗ trợ lọc tùy chọn theo `Department` và `Requester` (chuỗi con tiếng Việt không phân biệt hoa thường, giữ nguyên lọc `Date`/`Status`/`Module`).
+  * Tạo migration `internal/storage/migrations/002_requester_department_attachments.sql`:
+    * `ALTER TABLE tasks ADD COLUMN requester TEXT NOT NULL DEFAULT '';`
+    * `ALTER TABLE tasks ADD COLUMN department TEXT NOT NULL DEFAULT '';`
+    * Tạo bảng `task_attachments` kèm khóa ngoại `ON DELETE CASCADE` và index `idx_task_attachments_task_id`.
+  * Cập nhật `SQLiteStorage` (`Add`, `Get`, `Update`, `List`) và `TaskService` (bao gồm `mockStorage`).
+  * **Kiểm tra (Unit Test):** Test nâng cấp migration `001 → 002` trên DB đã có dữ liệu cũ (không mất task cũ), test lưu/đọc/sửa/lọc tiếng Việt với `Requester` và `Department`.
+* **Bước 10.2 — Tầng Web & Export Excel `.xlsx`:**
+  * Cập nhật `tasks_list.html` hiển thị 2 cột **`Người yêu cầu`** và **`Phòng ban`** nằm **ngay sau cột `Date`** (`ID | Date | Người yêu cầu | Phòng ban | Module | Summary | Detail | Status | PIC | Updated Date`).
+  * Cập nhật `task_form.html` (Thêm & Sửa), `task_detail.html`, `handlers.go`.
+  * Cập nhật `internal/export/xlsx.go` xuất đủ 10 cột (`A`..`J`, có `Người yêu cầu` và `Phòng ban` ngay sau `Date`).
+  * **Kiểm tra (Unit Test):** Cập nhật & bổ sung test `httptest` và `xlsx_test.go` xác nhận đủ 10 cột theo đúng thứ tự.
+* **Học sâu:** Schema evolution (viết SQL migration `002` an toàn không làm mất dữ liệu production), backward compatibility khi thêm cột mới.
+* **GitHub Checkpoint:** Commit + push lên nhánh `v2`, xác nhận GitHub Actions CI xanh.
+
+---
+
+### Phần 11: File đính kèm (`File đính kèm`) kiểu Microsoft Teams (Upload, Bảo mật 5MB, Xem & Tải xuống)
+* **Bước 11.1 — Model, Kiểm tra bảo mật tệp & Lưu trữ `task_attachments`:**
+  * Tạo `internal/model/attachment.go`: struct `Attachment` (`ID`, `TaskID`, `Filename`, `ContentType`, `SizeBytes`, `Data`, `UploadedBy`, `CreatedAt`), hằng số `MaxAttachmentSize = 5 * 1024 * 1024` (5 MiB), lỗi `ErrFileTooLarge`, `ErrUnsupportedFileType`.
+  * Viết bộ kiểm tra tệp nghiêm ngặt (`ValidateAttachment`):
+    * Kiểm tra kích thước `1 byte .. 5 MiB`.
+    * Kiểm tra **cả phần mở rộng lẫn nội dung thực (magic bytes)** — chỉ cho phép: `.pdf` (`%PDF-`), `.png` (`image/png`), `.jpg`/`.jpeg` (`image/jpeg`), `.doc`/`.xls` (chữ ký OLE2 `D0 CF 11 E0`), `.docx` (ZIP chứa `word/document.xml`), `.xlsx` (ZIP chứa `xl/workbook.xml`). Tuyệt đối từ chối `.svg`, `.html`, `.js`, `.exe`, `.sh`...
+    * Chuẩn hóa tên file (`SanitizeFilename`): cắt đường dẫn, bỏ ký tự điều khiển & dấu ngoặc kép chống header injection.
+  * Mở rộng `internal/storage`: bổ sung hàm lưu nguyên tử kèm tệp đính kèm (`AddWithAttachments`, `UpdateWithAttachments` — nhận việc, danh sách tệp thêm và danh sách `ID` tệp xóa trong **cùng 1 transaction**; `Add`/`Update` cũ gọi lại hàm này để tương thích ngược) cùng `ListAttachments`, `GetAttachment`, `CountAttachmentsByTask` trên bảng `task_attachments` (tương thích 100% cả SQLite cục bộ lẫn Turso Cloud, tự động xóa khi xóa task nhờ `ON DELETE CASCADE`).
+  * **Lưu nguyên tử:** kiểm tra hợp lệ **tất cả** tệp trước khi ghi; giới hạn tối đa **5 tệp/việc** (tính cả tệp đã lưu). Nếu có lỗi validate hoặc `ErrConflict` thì rollback toàn bộ, không ghi gì.
+  * Mọi thay đổi đính kèm đều tăng `version` và cập nhật `Updated Date`.
+  * `ListAttachments` và danh sách việc **không đọc cột `data`**; chỉ `GetAttachment` đọc.
+  * **Kiểm tra (Unit Test):** Test từng định dạng hợp lệ (PDF, PNG, JPEG, DOC, DOCX, XLS, XLSX), test giả mạo đuôi file (ví dụ file HTML/EXE đổi tên thành `.png` hoặc `.pdf` phải bị chặn!), test vượt quá 5 MiB, test giới hạn 5 tệp/việc (tính cả tệp đã lưu), test rollback khi một tệp không hợp lệ hoặc `version` cũ, test xóa task tự động xóa đính kèm, và test tệp đúng **5 MiB** trên **Turso thật** (`turso_test.go`).
+* **Bước 11.2 — Service phân quyền & HTTP Upload/Preview/Download:**
+  * Bổ sung các hàm quản lý đính kèm trong `TaskService` (kiểm tra quyền `CanAdd` khi tạo mới, `CanModify` khi thêm/xóa tệp ở trang Sửa, `canRead` khi xem/tải tệp, ghi audit log).
+  * Cập nhật `cmd/server/main.go`:
+    * Giữ giới hạn `1 MiB` mặc định cho các route thường (`/login`, `/admin/users`, `/account/password`), nâng giới hạn riêng cho route `multipart/form-data` (`/tasks`, `/tasks/{id}/edit`) lên `26 MiB` (mỗi tệp `≤ 5 MiB`, tối đa 5 tệp/việc).
+    * Nới `ReadTimeout`/`WriteTimeout` riêng cho route upload và tải tệp bằng `http.ResponseController`; kiểm tra SSE vẫn hoạt động.
+    * Cập nhật CSP header thêm `img-src 'self' blob:` (hỗ trợ xem trước ảnh vừa chọn trong form mà vẫn chặn tuyệt đối ảnh/script ngoài).
+  * Thêm handler & route trong `internal/web`:
+    * `POST /tasks` và `POST /tasks/{id}/edit` hỗ trợ `enctype="multipart/form-data"` (nhận nhiều tệp đính kèm cùng lúc, đồng thời giữ tương thích `application/x-www-form-urlencoded`).
+    * `GET /attachments/{id}`: yêu cầu đăng nhập; gửi `X-Content-Type-Options: nosniff`; hiển thị trực tiếp (`Content-Disposition: inline`) cho PNG/JPEG/PDF, hoặc tải xuống (`Content-Disposition: attachment`) cho DOC/DOCX/XLS/XLSX và khi có query `?download=1`.
+    * Không có route xóa riêng: form Sửa gửi danh sách `remove_attachment` cùng lúc bấm **Lưu** (kiểm tra `CanModify`, tệp phải thuộc đúng việc đó, PRG `303`).
+  * **Kiểm tra (Unit Test):** `httptest` test upload ảnh/PDF/XLSX, từ chối file > 5MB & file giả mạo đuôi, test phân quyền (`viewer` xem/tải được nhưng xóa bị `403`, `member` khác xóa bị `403`), test `Content-Disposition` inline vs download.
+* **Bước 11.3 — Giao diện File đính kèm kiểu Microsoft Teams:**
+  * Trong `task_form.html` (Thêm & Sửa): khu vực kéo-thả / chọn file, hiển thị danh sách **thẻ tệp đính kèm (attachment cards)** ngay trong form giống Microsoft Teams (biểu tượng màu theo loại `PDF`/`DOC`/`XLS`/`IMG`, ảnh thu nhỏ cho PNG/JPEG, tên file, dung lượng, nút `×` gỡ bỏ trước khi lưu; ở trang Sửa hiển thị cả các tệp đã lưu kèm nút Xem (ảnh/PDF) / Tải xuống, nút `×` chỉ **đánh dấu xóa**, có thể hoàn tác, đến khi bấm Lưu mới xóa).
+    * `app.js` **cộng dồn** tệp qua nhiều lần chọn (`DataTransfer`), kiểm tra định dạng, dung lượng, số lượng trước khi gửi; server vẫn kiểm tra lại.
+  * Trong `task_detail.html`: khu vực tệp đính kèm có thể bấm xem ảnh ngay trong hộp thoại phóng to (lightbox modal thuần CSS + `app.js` CSP `'self'`), bấm mở xem PDF, và nút **Tải xuống** rõ ràng cho mọi tệp.
+  * Trong `tasks_list.html`: hiển thị huy hiệu số tệp đính kèm nhỏ gọn (nếu task có file).
+* **Học sâu:** `multipart/form-data`, `io.LimitReader`, kiểm tra magic bytes chống giả mạo MIME, `Content-Disposition: inline` vs `attachment`, `URL.createObjectURL` với CSP `img-src 'self' blob:`, lưu file trên ứng dụng stateless (Turso vs ephemeral disk).
+* **GitHub Checkpoint:** Commit + push lên nhánh `v2`, xác nhận GitHub Actions CI xanh.
+
+---
+
+### Phần 12: Dashboard thống kê cho `admin` (`/admin/dashboard`)
+* **Bước 12.1 — Tầng Model & Service (`DashboardStats`):**
+  * Định nghĩa `DashboardStats`, `StatusSummary`, `ModuleStatusRow` (tổng số yêu cầu, phân bổ theo 6 trạng thái, bảng ma trận `Module × Status` có gom nhóm mục trống thành `"Chưa phân loại"`, tỷ lệ hoàn thành `%`, tổng số Module & Phòng ban).
+  * Thêm hàm `TaskService.Dashboard(ctx, actor)` — bắt buộc kiểm tra `model.CanManageUsers(actor)` (chỉ `admin`, các vai trò khác trả `model.ErrForbidden`).
+  * **Kiểm tra (Unit Test):** Test tính toán chính xác khi 0 việc, nhiều module/trạng thái, module trống, tiếng Việt, và test chặn `viewer`/`member` (`ErrForbidden`).
+* **Bước 12.2 — Giao diện Web `/admin/dashboard` & Kiểm thử `httptest`:**
+  * Thêm route `GET /admin/dashboard` bọc `withAdmin` (`requireAuth` + `requireAdmin`) và hiện mục **Dashboard** trên thanh điều hướng **chỉ dành cho `admin`**.
+  * Tạo `internal/web/templates/dashboard.html`:
+    * Hàng thẻ KPI tóm tắt (Tổng yêu cầu, Đang xử lý, Chờ/Tạm hoãn, Hoàn thành + `%`, Đã hủy).
+    * Khối phân bổ theo `Status` với thanh tiến độ trực quan (pure CSS, không cần thư viện JS chart ngoài) — bấm vào lọc thẳng sang `/tasks?status=...`.
+    * Bảng ma trận **Module × Status** kèm cột Tổng và thanh tỷ lệ hoàn thành — bấm vào tên Module lọc thẳng sang `/tasks?module=...`.
+  * **Kiểm tra (Unit Test):** `httptest` xác minh `admin` nhận `200` với số liệu đúng, `member`/`viewer` nhận `403`, người chưa đăng nhập chuyển về `/login`.
+* **Học sâu:** Thiết kế dữ liệu tổng hợp (aggregation) thuần Go dễ test, phân quyền UI kết hợp phân quyền tầng Service (Defense in Depth), trực quan hóa dữ liệu không cần thư viện nặng (pure CSS bar chart).
+* **GitHub Checkpoint:** Commit + push lên nhánh `v2`, xác nhận GitHub Actions CI xanh.
+
+---
+
+### Phần 13: Hoàn thiện giao diện Business Task App (Todoist / ClickUp) & Deploy `v2.0.0`
+* **Làm:**
+  * Tinh chỉnh thẩm mỹ tổng thể mang phong cách ứng dụng quản lý công việc doanh nghiệp (Todoist / ClickUp): thứ bậc thị giác sắc nét, thẻ đính kèm đồng bộ, biểu đồ tiến độ trên Dashboard, tối ưu hiển thị bảng 10 cột gọn gàng trên cả desktop lẫn điện thoại.
+  * Chạy đầy đủ kiểm thử cục bộ (`gofmt`, `go vet`, `go test -v -cover ./...`), chạy `TestTursoIntegration` trên Turso thật xác nhận migration `002` + upload/đọc file đính kèm hoạt động tốt trên cloud, và test `docker build`.
+  * **Sao lưu Turso** (`turso db shell <db> .dump`) và thử khôi phục vào database thử; chạy migration `002` trên bản khôi phục trước.
+  * Sau đó merge `v2` vào `main` và deploy thủ công.
+  * Deploy bản `v2.0.0` lên Render Free + Turso Free; kiểm tra migration `002` tự chạy sạch trên DB hiện có, kiểm tra thực tế cả 3 tính năng mới (`Người yêu cầu` & `Phòng ban`, upload/xem/tải `File đính kèm`, Dashboard `admin`).
+  * Cập nhật `README.md`, `docs/progress.md`, `docs/structure.md`.
+* **GitHub Checkpoint:** Xác nhận CI xanh trên `main` và gắn tag **`v2.0.0`**.
+
+---
+
+## 7. Phụ lục: Thêm CLI khi cần
 * Vì `model` và `service` hoàn toàn độc lập với `web`, có thể bổ sung `cmd/todo` và `internal/cli` bất cứ lúc nào.
 * CLI có thể dùng chung `SQLiteStorage` (local hoặc Turso), hoặc thêm `JSONStorage` nếu muốn lưu `tasks.json`.

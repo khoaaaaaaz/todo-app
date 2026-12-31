@@ -70,6 +70,8 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 	sampleTask := model.Task{
 		ID:          "2026.12.30.001",
 		Date:        "2026-12-30",
+		Requester:   "Nguyễn Văn An",
+		Department:  "Phòng Kế Toán",
 		Module:      "Auth",
 		Summary:     xssPayload,
 		Detail:      "Chi tiết công việc tiếng Việt có dấu dài hơn bình thường",
@@ -80,25 +82,34 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 		Version:     3,
 	}
 
+	sampleAttachments := []model.Attachment{
+		{ID: "att-img", TaskID: sampleTask.ID, Filename: "anh.png", ContentType: "image/png", SizeBytes: 2048, UploadedBy: "boss"},
+		{ID: "att-pdf", TaskID: sampleTask.ID, Filename: "baocao.pdf", ContentType: "application/pdf", SizeBytes: 4096, UploadedBy: "boss"},
+		{ID: "att-xls", TaskID: sampleTask.ID, Filename: "bang.xlsx", ContentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", SizeBytes: 8192, UploadedBy: "boss"},
+	}
+
 	cases := []struct {
 		page string
 		data any
 	}{
 		{page: "login.html", data: loginPageData{pageBase: pageBase{Title: "Đăng nhập", Compact: true}, Username: "khoa"}},
 		{page: "tasks_list.html", data: tasksListPageData{
-			pageBase: pageBase{Title: "Danh sách", User: admin, HasUser: true},
-			Tasks:    []model.Task{sampleTask},
-			Statuses: model.AllStatus(),
+			pageBase:         pageBase{Title: "Danh sách", User: admin, HasUser: true},
+			Tasks:            []model.Task{sampleTask},
+			AttachmentCounts: map[string]int{sampleTask.ID: 3},
+			Statuses:         model.AllStatus(),
 		}},
 		{page: "task_detail.html", data: taskDetailPageData{
-			pageBase: pageBase{Title: "Chi tiết", User: admin, HasUser: true},
-			Task:     sampleTask,
+			pageBase:    pageBase{Title: "Chi tiết", User: admin, HasUser: true},
+			Task:        sampleTask,
+			Attachments: sampleAttachments,
 		}},
 		{page: "task_form.html", data: taskFormPageData{
-			pageBase: pageBase{Title: "Sửa", User: admin, HasUser: true},
-			Task:     sampleTask,
-			Statuses: model.AllStatus(),
-			IsEdit:   true,
+			pageBase:    pageBase{Title: "Sửa", User: admin, HasUser: true},
+			Task:        sampleTask,
+			Attachments: sampleAttachments,
+			Statuses:    model.AllStatus(),
+			IsEdit:      true,
 		}},
 		{page: "task_delete.html", data: taskDetailPageData{
 			pageBase: pageBase{Title: "Xóa", User: admin, HasUser: true},
@@ -109,6 +120,15 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 			pageBase: pageBase{Title: "Người dùng", User: admin, HasUser: true},
 			Users:    []model.User{admin, {Username: "lan", Role: model.RoleMember, Disabled: true}},
 			Roles:    model.AllRoles(),
+		}},
+		{page: "dashboard.html", data: dashboardPageData{
+			pageBase: pageBase{Title: "Dashboard thống kê", User: admin, HasUser: true},
+			Stats: model.BuildDashboardStats([]model.Task{
+				sampleTask,
+				{ID: "2026.12.30.002", Date: "2026-12-30", Module: "Kế Toán", Department: "Phòng Tài Chính", Summary: "Xong", Status: model.StatusDone},
+				{ID: "2026.12.30.003", Date: "2026-12-30", Module: "", Summary: "Không module", Status: model.StatusNew},
+			}),
+			Statuses: model.AllStatus(),
 		}},
 		{page: "error.html", data: errorPageData{
 			pageBase:   pageBase{Title: "Lỗi", User: admin, HasUser: true, Compact: true},
@@ -142,14 +162,50 @@ func TestTemplateRenderer_AllPagesAndXSSAutoEscape(t *testing.T) {
 				t.Errorf("template %s không escape XSS payload: %s", tc.page, body)
 			}
 			if tc.page == "tasks_list.html" {
-				for _, col := range []string{"<th>ID</th>", "<th>Date</th>", "<th>Module</th>", "<th>Summary</th>", "<th>Detail</th>", "<th>Status</th>", "<th>PIC</th>", "<th>Updated Date</th>"} {
-					if !strings.Contains(body, col) {
+				if strings.Contains(body, "<th>ID</th>") {
+					t.Errorf("tasks_list.html không nên hiển thị cột ID ở bảng danh sách")
+				}
+				cols := []string{"<th>Date</th>", "<th>Người yêu cầu</th>", "<th>Phòng ban</th>", "<th>Module</th>", "<th>Summary</th>", "<th>Detail</th>", "<th>Status</th>", "<th>PIC</th>", "<th>Updated Date</th>"}
+				prevIdx := -1
+				for _, col := range cols {
+					idx := strings.Index(body, col)
+					if idx < 0 {
 						t.Errorf("tasks_list.html thiếu cột bắt buộc %s", col)
+						continue
+					}
+					if idx <= prevIdx {
+						t.Errorf("tasks_list.html sai thứ tự cột tại %s", col)
+					}
+					prevIdx = idx
+				}
+				if !strings.Contains(body, `title="3 tệp đính kèm"`) {
+					t.Errorf("tasks_list.html thiếu huy hiệu số tệp đính kèm")
+				}
+			}
+			if tc.page == "task_form.html" {
+				for _, needle := range []string{`enctype="multipart/form-data"`, `name="version" value="3"`, `name="requester"`, `name="department"`, `name="attachments"`, `name="remove_attachment"`, `data-att-toggle="att-img"`, `id="att-open-modal-btn"`, `id="att-upload-modal"`} {
+					if !strings.Contains(body, needle) {
+						t.Errorf("task_form.html thiếu trường bắt buộc %s", needle)
 					}
 				}
 			}
-			if tc.page == "task_form.html" && !strings.Contains(body, `name="version" value="3"`) {
-				t.Errorf("task_form.html thiếu input ẩn version khi sửa")
+			if tc.page == "task_detail.html" {
+				for _, needle := range []string{"Nguyễn Văn An", "Phòng Kế Toán", `data-lightbox-src="/attachments/att-img"`, `href="/attachments/att-pdf" target="_blank"`, `href="/attachments/att-xls?download=1"`, `id="att-lightbox"`, `id="att-lightbox-zoom"`} {
+					if !strings.Contains(body, needle) {
+						t.Errorf("task_detail.html thiếu thông tin %q", needle)
+					}
+				}
+			}
+			if tc.page == "dashboard.html" {
+				for _, needle := range []string{"Dashboard thống kê", "Phân bổ theo trạng thái", "Ma trận yêu cầu theo Module × Status", "Chưa phân loại", `/tasks?module=K%E1%BA%BF%20To%C3%A1n`, `<progress class="dash-progress`} {
+					if !strings.Contains(body, needle) {
+						t.Errorf("dashboard.html thiếu thông tin bắt buộc %q", needle)
+					}
+				}
+			}
+			// Đảm bảo không có inline style hay onclick phá vỡ CSP chặt.
+			if strings.Contains(body, " style=") || strings.Contains(body, " onclick=") {
+				t.Errorf("template %s không được dùng inline style hoặc onclick (vi phạm CSP)", tc.page)
 			}
 		})
 	}

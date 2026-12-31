@@ -7,16 +7,24 @@
 </div>
 
 <div class="card">
-  <form method="post" action="{{if .IsEdit}}/tasks/{{.Task.ID}}/edit{{else}}/tasks{{end}}">
+  <form method="post" enctype="multipart/form-data" action="{{if .IsEdit}}/tasks/{{.Task.ID}}/edit{{else}}/tasks{{end}}">
     {{if .IsEdit}}
     <input type="hidden" name="version" value="{{.Task.Version}}">
     {{end}}
 
-    <div class="form-grid">
+    <div class="form-grid form-grid-3">
       <div class="form-group">
         <label for="date">Date{{if .IsEdit}}<span class="required">*</span>{{end}}</label>
         <input id="date" name="date" type="date" value="{{.Task.Date}}"{{if .IsEdit}} required{{end}}>
         {{if not .IsEdit}}<span class="form-hint">Để trống sẽ tự lấy ngày hôm nay</span>{{end}}
+      </div>
+      <div class="form-group">
+        <label for="requester">Người yêu cầu</label>
+        <input id="requester" name="requester" type="text" value="{{.Task.Requester}}" placeholder="vd: Nguyễn Văn An">
+      </div>
+      <div class="form-group">
+        <label for="department">Phòng ban</label>
+        <input id="department" name="department" type="text" value="{{.Task.Department}}" placeholder="vd: Phòng Kế toán">
       </div>
       <div class="form-group">
         <label for="status">Status</label>
@@ -44,6 +52,94 @@
     <div class="form-group">
       <label for="detail">Detail</label>
       <textarea id="detail" name="detail" placeholder="Thông tin chi tiết, ghi chú...">{{.Task.Detail}}</textarea>
+    </div>
+
+    <div class="form-group att-section" id="att-uploader" data-max-files="5" data-max-bytes="5242880">
+      <div class="att-section-head">
+        <div class="att-head-left">
+          <label for="attachments">File đính kèm</label>
+          <span id="att-counter" class="att-counter">{{len .Attachments}}/5 tệp</span>
+        </div>
+        <button type="button" id="att-open-modal-btn" class="btn btn-sm att-trigger-btn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Thêm tệp
+        </button>
+      </div>
+
+      <input id="attachments" class="sr-only" name="attachments" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+
+      {{if .Attachments}}
+      <div id="att-existing-list" class="att-grid">
+        {{range .Attachments}}
+        <div class="att-card" data-att-card="{{.ID}}">
+          <input type="checkbox" class="sr-only att-remove-input" name="remove_attachment" value="{{.ID}}">
+          {{if .IsImage}}
+          <a class="att-thumb-link" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="Bấm để phóng to ảnh">
+            <img class="att-thumb" src="/attachments/{{.ID}}" alt="{{.Filename}}" loading="lazy">
+          </a>
+          {{else}}
+          <span class="att-icon {{attIconClass .FileBadge}}" aria-hidden="true">{{.FileBadge}}</span>
+          {{end}}
+          <div class="att-info">
+            {{if .IsImage}}
+            <a class="att-name" href="/attachments/{{.ID}}" data-lightbox-src="/attachments/{{.ID}}" data-lightbox-name="{{.Filename}}" title="{{.Filename}}">{{.Filename}}</a>
+            {{else if .IsPDF}}
+            <a class="att-name" href="/attachments/{{.ID}}" target="_blank" rel="noopener" title="{{.Filename}}">{{.Filename}}</a>
+            {{else}}
+            <a class="att-name" href="/attachments/{{.ID}}?download=1" title="{{.Filename}}">{{.Filename}}</a>
+            {{end}}
+            <div class="att-meta">
+              <span>{{.HumanSize}}</span>
+              <span class="att-dot" aria-hidden="true">·</span>
+              <span class="att-status-text">Đã lưu</span>
+            </div>
+          </div>
+          <div class="att-card-actions">
+            {{if .IsPDF}}
+            <a class="att-action-btn" href="/attachments/{{.ID}}" target="_blank" rel="noopener" title="Xem PDF">Xem</a>
+            {{end}}
+            <a class="att-action-btn" href="/attachments/{{.ID}}?download=1" title="Tải xuống">Tải</a>
+            <button type="button" class="att-remove-btn" data-att-toggle="{{.ID}}" title="Đánh dấu xóa khi lưu" aria-label="Đánh dấu xóa {{.Filename}}">×</button>
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+
+      <div id="att-new-list" class="att-grid" hidden></div>
+
+      <p id="att-empty-hint" class="att-inline-hint"{{if .Attachments}} hidden{{end}}>Chưa có tệp nào · Tối đa 5 tệp/việc, mỗi tệp ≤ 5 MB (PDF, DOC/DOCX, XLS/XLSX, PNG, JPEG)</p>
+
+      <div id="att-client-error" class="att-client-error" role="alert" hidden></div>
+    </div>
+
+    <div id="att-upload-modal" class="upload-modal" hidden role="dialog" aria-modal="true" aria-labelledby="att-upload-modal-title">
+      <div class="upload-modal-backdrop" data-upload-modal-close></div>
+      <div class="upload-modal-dialog">
+        <div class="upload-modal-header">
+          <div class="att-head-left">
+            <h2 id="att-upload-modal-title">Tải tệp đính kèm lên</h2>
+            <span id="att-modal-counter" class="att-counter">{{len .Attachments}}/5 tệp</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-ghost lightbox-close" data-upload-modal-close aria-label="Đóng">×</button>
+        </div>
+        <div class="upload-modal-body">
+          <label id="att-dropzone" class="att-dropzone" for="attachments">
+            <span class="att-dropzone-circle" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </span>
+            <span class="att-dropzone-title">Kéo và thả tệp vào đây</span>
+            <span class="att-dropzone-or">hoặc</span>
+            <span class="btn btn-primary btn-sm att-pick-btn">Chọn tệp từ máy tính</span>
+            <span class="att-dropzone-hint">Tối đa 5 tệp/việc · mỗi tệp ≤ 5 MB · PDF, DOC/DOCX, XLS/XLSX, PNG, JPEG</span>
+          </label>
+          <div id="att-modal-error" class="att-client-error" role="alert" hidden></div>
+          <div id="att-modal-list" class="att-modal-list" hidden></div>
+        </div>
+        <div class="upload-modal-footer">
+          <button type="button" class="btn btn-primary" data-upload-modal-close>Xong</button>
+        </div>
+      </div>
     </div>
 
     <div class="form-actions">

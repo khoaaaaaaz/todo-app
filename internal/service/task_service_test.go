@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -20,21 +21,40 @@ import (
 // mockStorage là Storage giả lập trong bộ nhớ (an toàn đồng thời với sync.Mutex)
 // giúp test tầng Service nhanh mà không cần mở file SQLite.
 type mockStorage struct {
-	mu       sync.Mutex
-	tasks    map[string]model.Task
-	counters map[string]int
+	mu          sync.Mutex
+	tasks       map[string]model.Task
+	counters    map[string]int
+	attachments map[string]model.Attachment
+	attSeq      int
 }
 
-var _ storage.Storage = (*mockStorage)(nil)
+var (
+	_ storage.Storage           = (*mockStorage)(nil)
+	_ storage.AttachmentStorage = (*mockStorage)(nil)
+)
 
 func newMockStorage() *mockStorage {
 	return &mockStorage{
-		tasks:    make(map[string]model.Task),
-		counters: make(map[string]int),
+		tasks:       make(map[string]model.Task),
+		counters:    make(map[string]int),
+		attachments: make(map[string]model.Attachment),
 	}
 }
 
-func (m *mockStorage) Add(_ context.Context, t model.Task) (model.Task, error) {
+func (m *mockStorage) Add(ctx context.Context, t model.Task) (model.Task, error) {
+	return m.AddWithAttachments(ctx, t, nil)
+}
+
+func (m *mockStorage) AddWithAttachments(_ context.Context, t model.Task, attachments []model.Attachment) (model.Task, error) {
+	if len(attachments) > model.MaxAttachmentsPerTask {
+		return model.Task{}, model.ErrTooManyAttachments
+	}
+	for _, att := range attachments {
+		if _, _, err := model.ValidateAttachment(att.Filename, att.Data); err != nil {
+			return model.Task{}, err
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -52,6 +72,14 @@ func (m *mockStorage) Add(_ context.Context, t model.Task) (model.Task, error) {
 	t.ID = id
 	t.Version = 1
 	m.tasks[id] = t
+	for _, att := range attachments {
+		m.attSeq++
+		if att.ID == "" {
+			att.ID = fmt.Sprintf("att-%d", m.attSeq)
+		}
+		att.TaskID = id
+		m.attachments[att.ID] = att
+	}
 	return t, nil
 }
 
@@ -66,7 +94,17 @@ func (m *mockStorage) Get(_ context.Context, id string) (model.Task, error) {
 	return t, nil
 }
 
-func (m *mockStorage) Update(_ context.Context, t model.Task) error {
+func (m *mockStorage) Update(ctx context.Context, t model.Task) error {
+	return m.UpdateWithAttachments(ctx, t, nil, nil)
+}
+
+func (m *mockStorage) UpdateWithAttachments(_ context.Context, t model.Task, add []model.Attachment, removeIDs []string) error {
+	for _, att := range add {
+		if _, _, err := model.ValidateAttachment(att.Filename, att.Data); err != nil {
+			return err
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -77,6 +115,37 @@ func (m *mockStorage) Update(_ context.Context, t model.Task) error {
 	if cur.Version != t.Version {
 		return model.ErrConflict
 	}
+
+	// Kiểm tra tất cả removeIDs thuộc đúng t.ID trước khi xóa.
+	for _, rid := range removeIDs {
+		att, exists := m.attachments[rid]
+		if !exists || att.TaskID != t.ID {
+			return model.ErrInvalidInput
+		}
+	}
+
+	existingCount := 0
+	for _, att := range m.attachments {
+		if att.TaskID == t.ID {
+			existingCount++
+		}
+	}
+	if existingCount-len(removeIDs)+len(add) > model.MaxAttachmentsPerTask {
+		return model.ErrTooManyAttachments
+	}
+
+	for _, rid := range removeIDs {
+		delete(m.attachments, rid)
+	}
+	for _, att := range add {
+		m.attSeq++
+		if att.ID == "" {
+			att.ID = fmt.Sprintf("att-%d", m.attSeq)
+		}
+		att.TaskID = t.ID
+		m.attachments[att.ID] = att
+	}
+
 	t.Version = cur.Version + 1
 	t.CreatedBy = cur.CreatedBy
 	m.tasks[t.ID] = t
@@ -91,7 +160,57 @@ func (m *mockStorage) Delete(_ context.Context, id string) error {
 		return model.ErrNotFound
 	}
 	delete(m.tasks, id)
+	for attID, att := range m.attachments {
+		if att.TaskID == id {
+			delete(m.attachments, attID)
+		}
+	}
 	return nil
+}
+
+func (m *mockStorage) ListAttachments(_ context.Context, taskID string) ([]model.Attachment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var out []model.Attachment
+	for _, att := range m.attachments {
+		if att.TaskID == taskID {
+			att.Data = nil
+			out = append(out, att)
+		}
+	}
+	slices.SortFunc(out, func(a, b model.Attachment) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (m *mockStorage) GetAttachment(_ context.Context, id string) (model.Attachment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	att, ok := m.attachments[id]
+	if !ok {
+		return model.Attachment{}, model.ErrNotFound
+	}
+	return att, nil
+}
+
+func (m *mockStorage) CountAttachmentsByTask(_ context.Context, taskIDs []string) (map[string]int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	wanted := make(map[string]bool, len(taskIDs))
+	for _, id := range taskIDs {
+		wanted[id] = true
+	}
+	counts := make(map[string]int)
+	for _, att := range m.attachments {
+		if wanted[att.TaskID] {
+			counts[att.TaskID]++
+		}
+	}
+	return counts, nil
 }
 
 func (m *mockStorage) List(_ context.Context, f model.Filter) ([]model.Task, error) {
@@ -441,5 +560,166 @@ func TestTaskService_ConcurrentActorsRaceFree(t *testing.T) {
 	}
 	if len(all) != 30 {
 		t.Errorf("tổng số việc = %d; mong muốn 30", len(all))
+	}
+}
+
+func TestTaskService_RequesterAndDepartment(t *testing.T) {
+	ctx := context.Background()
+	svc := NewTaskService(newMockStorage(), func() time.Time {
+		return time.Date(2026, 12, 30, 10, 0, 0, 0, vnLocation)
+	}, nil)
+	member := model.User{Username: "khoa", Role: model.RoleMember}
+
+	created, err := svc.Add(ctx, member, model.Task{
+		Requester:  "  Nguyễn Thị Mai  ",
+		Department: "  Phòng Kế Toán  ",
+		Module:     "Hóa Đơn",
+		Summary:    "Xuất báo cáo cuối năm",
+	})
+	if err != nil {
+		t.Fatalf("Add() lỗi = %v", err)
+	}
+	if created.Requester != "Nguyễn Thị Mai" || created.Department != "Phòng Kế Toán" {
+		t.Errorf("Requester/Department sau Add = (%q, %q); mong muốn đã cắt khoảng trắng", created.Requester, created.Department)
+	}
+
+	filtered, err := svc.List(ctx, member, model.Filter{Requester: "thị mai", Department: "KẾ TOÁN"})
+	if err != nil || len(filtered) != 1 || filtered[0].ID != created.ID {
+		t.Fatalf("List() lọc Requester/Department = (%+v, %v); mong muốn khớp %q", filtered, err, created.ID)
+	}
+
+	upd := created
+	upd.Requester = "  Trần Văn Nam "
+	upd.Department = " Phòng Nhân Sự "
+	if err := svc.Update(ctx, member, upd); err != nil {
+		t.Fatalf("Update() lỗi = %v", err)
+	}
+
+	got, err := svc.Get(ctx, member, created.ID)
+	if err != nil {
+		t.Fatalf("Get() lỗi = %v", err)
+	}
+	if got.Requester != "Trần Văn Nam" || got.Department != "Phòng Nhân Sự" {
+		t.Errorf("Requester/Department sau Update = (%q, %q)", got.Requester, got.Department)
+	}
+}
+
+func TestTaskService_AttachmentsRBACAndAudit(t *testing.T) {
+	ctx := context.Background()
+	var logBuf bytes.Buffer
+	logger := config.NewLogger(&logBuf, slog.LevelInfo)
+	svc := NewTaskService(newMockStorage(), func() time.Time {
+		return time.Date(2026, 12, 30, 10, 0, 0, 0, vnLocation)
+	}, logger)
+
+	viewer := model.User{Username: "xem", Role: model.RoleViewer}
+	memberA := model.User{Username: "khoa", Role: model.RoleMember}
+	memberB := model.User{Username: "lan", Role: model.RoleMember}
+	admin := model.User{Username: "boss", Role: model.RoleAdmin}
+	disabled := model.User{Username: "locked", Role: model.RoleAdmin, Disabled: true}
+
+	pdf := model.Attachment{Filename: "baocao.pdf", Data: []byte("%PDF-1.4\n%%EOF\n")}
+	png := model.Attachment{Filename: "hinh.png", Data: append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}, make([]byte, 24)...)}
+
+	// viewer không được thêm việc kèm tệp
+	if _, err := svc.AddWithAttachments(ctx, viewer, model.Task{Summary: "No"}, []model.Attachment{pdf}); !errors.Is(err, model.ErrForbidden) {
+		t.Fatalf("viewer AddWithAttachments() lỗi = %v; mong muốn %v", err, model.ErrForbidden)
+	}
+
+	// memberA thêm việc kèm 2 tệp hợp lệ
+	created, err := svc.AddWithAttachments(ctx, memberA, model.Task{Summary: "Việc có file"}, []model.Attachment{pdf, png})
+	if err != nil {
+		t.Fatalf("memberA AddWithAttachments() lỗi = %v", err)
+	}
+	if !strings.Contains(logBuf.String(), `"attachments_added":2`) {
+		t.Errorf("audit log thiếu attachments_added: %s", logBuf.String())
+	}
+
+	// viewer đọc danh sách, tải tệp, đếm số tệp đều được; user bị khóa bị chặn 403
+	atts, err := svc.ListAttachments(ctx, viewer, created.ID)
+	if err != nil || len(atts) != 2 {
+		t.Fatalf("viewer ListAttachments() = (%d, %v); mong muốn 2", len(atts), err)
+	}
+	if _, err := svc.GetAttachment(ctx, viewer, atts[0].ID); err != nil {
+		t.Errorf("viewer GetAttachment() lỗi = %v", err)
+	}
+	counts, err := svc.CountAttachmentsByTask(ctx, viewer, []string{created.ID})
+	if err != nil || counts[created.ID] != 2 {
+		t.Errorf("viewer CountAttachmentsByTask() = (%v, %v)", counts, err)
+	}
+	if _, err := svc.ListAttachments(ctx, disabled, created.ID); !errors.Is(err, model.ErrForbidden) {
+		t.Errorf("disabled ListAttachments() lỗi = %v; mong muốn %v", err, model.ErrForbidden)
+	}
+	if _, err := svc.GetAttachment(ctx, disabled, atts[0].ID); !errors.Is(err, model.ErrForbidden) {
+		t.Errorf("disabled GetAttachment() lỗi = %v; mong muốn %v", err, model.ErrForbidden)
+	}
+
+	// memberB không được xóa/thêm tệp vào việc của memberA
+	if err := svc.UpdateWithAttachments(ctx, memberB, created, nil, []string{atts[0].ID}); !errors.Is(err, model.ErrForbidden) {
+		t.Errorf("memberB UpdateWithAttachments() lỗi = %v; mong muốn %v", err, model.ErrForbidden)
+	}
+
+	// admin xóa 1 tệp và thêm 1 tệp mới trong cùng 1 transaction
+	if err := svc.UpdateWithAttachments(ctx, admin, created, []model.Attachment{pdf}, []string{atts[0].ID}); err != nil {
+		t.Fatalf("admin UpdateWithAttachments() lỗi = %v", err)
+	}
+	if !strings.Contains(logBuf.String(), `"attachments_removed":1`) {
+		t.Errorf("audit log thiếu attachments_removed: %s", logBuf.String())
+	}
+
+	// Tệp giả mạo bị từ chối ngay ở tầng Service
+	bad := model.Attachment{Filename: "fake.png", Data: []byte("<html>xss</html>")}
+	if _, err := svc.AddWithAttachments(ctx, admin, model.Task{Summary: "Bad"}, []model.Attachment{bad}); !errors.Is(err, model.ErrUnsupportedFileType) {
+		t.Errorf("AddWithAttachments(tệp giả mạo) lỗi = %v; mong muốn %v", err, model.ErrUnsupportedFileType)
+	}
+}
+
+func TestTaskService_DashboardAdminOnlyAndStats(t *testing.T) {
+	ctx := context.Background()
+	svc := NewTaskService(newMockStorage(), func() time.Time {
+		return time.Date(2026, 12, 30, 10, 0, 0, 0, vnLocation)
+	}, nil)
+
+	viewer := model.User{Username: "xem", Role: model.RoleViewer}
+	member := model.User{Username: "khoa", Role: model.RoleMember}
+	admin := model.User{Username: "boss", Role: model.RoleAdmin}
+	disabledAdmin := model.User{Username: "boss", Role: model.RoleAdmin, Disabled: true}
+
+	// Chặn viewer, member và admin bị khóa -> ErrForbidden
+	for _, actor := range []model.User{viewer, member, disabledAdmin} {
+		if _, err := svc.Dashboard(ctx, actor); !errors.Is(err, model.ErrForbidden) {
+			t.Errorf("Dashboard(%s/%s/disabled=%v) lỗi = %v; mong muốn %v", actor.Username, actor.Role, actor.Disabled, err, model.ErrForbidden)
+		}
+	}
+
+	// Admin xem khi 0 việc
+	emptyStats, err := svc.Dashboard(ctx, admin)
+	if err != nil {
+		t.Fatalf("Dashboard(admin, 0 việc) lỗi = %v", err)
+	}
+	if emptyStats.TotalTasks != 0 || len(emptyStats.ByStatus) != 6 {
+		t.Errorf("emptyStats không khớp: %+v", emptyStats)
+	}
+
+	// Seed vài việc nhiều module/trạng thái + module trống tiếng Việt
+	for _, item := range []model.Task{
+		{Module: "Kế Toán", Department: "Tài Chính", Summary: "Việc 1", Status: model.StatusDone},
+		{Module: "kế toán", Department: "tài chính", Summary: "Việc 2", Status: model.StatusInProgress},
+		{Module: "", Department: "Nhân Sự", Summary: "Việc 3", Status: model.StatusNew},
+	} {
+		if _, err := svc.Add(ctx, admin, item); err != nil {
+			t.Fatalf("seed Add() lỗi = %v", err)
+		}
+	}
+
+	stats, err := svc.Dashboard(ctx, admin)
+	if err != nil {
+		t.Fatalf("Dashboard(admin) lỗi = %v", err)
+	}
+	if stats.TotalTasks != 3 || stats.TotalModules != 1 || stats.TotalDepartments != 2 || stats.DoneCount != 1 {
+		t.Errorf("Dashboard stats không khớp: %+v", stats)
+	}
+	if len(stats.ByModule) != 2 || stats.ByModule[0].Module != "Kế Toán" || stats.ByModule[1].Module != model.UncategorizedModule {
+		t.Errorf("ByModule không khớp: %+v", stats.ByModule)
 	}
 }

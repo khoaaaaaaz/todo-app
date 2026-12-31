@@ -123,11 +123,15 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /tasks/{id}/delete", withAuth(s.handleDeleteTaskPage))
 	mux.Handle("POST /tasks/{id}/delete", withAuth(s.handleDeleteTask))
 
+	// Xem trực tiếp (ảnh/PDF) hoặc tải xuống tệp đính kèm (không có route xóa riêng; xóa đi cùng Lưu ở /tasks/{id}/edit)
+	mux.Handle("GET /attachments/{id}", withAuth(s.handleGetAttachment))
+
 	// Đổi mật khẩu của chính mình (mọi vai trò đang hoạt động)
 	mux.Handle("GET /account/password", withAuth(s.handleChangePasswordPage))
 	mux.Handle("POST /account/password", withAuth(s.handleChangePasswordSubmit))
 
-	// Quản lý người dùng (chỉ dành cho admin)
+	// Quản lý người dùng & Dashboard thống kê (chỉ dành cho admin)
+	mux.Handle("GET /admin/dashboard", withAdmin(s.handleDashboard))
 	mux.Handle("GET /admin/users", withAdmin(s.handleListUsers))
 	mux.Handle("POST /admin/users", withAdmin(s.handleCreateUser))
 	mux.Handle("POST /admin/users/{username}/role", withAdmin(s.handleUpdateUserRole))

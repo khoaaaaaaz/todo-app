@@ -12,7 +12,7 @@ func TestFilter_Validate(t *testing.T) {
 		wantErrIs error
 	}{
 		{name: "bộ lọc rỗng hợp lệ", filter: Filter{}, wantErrIs: nil},
-		{name: "đủ 3 tiêu chí hợp lệ", filter: Filter{Date: "2026-12-29", Status: StatusDone, Module: "Auth"}, wantErrIs: nil},
+		{name: "đủ các tiêu chí hợp lệ", filter: Filter{Date: "2026-12-29", Requester: "An", Department: "Kế toán", Status: StatusDone, Module: "Auth"}, wantErrIs: nil},
 		{name: "lỗi - ngày sai định dạng", filter: Filter{Date: "29-12-2026"}, wantErrIs: ErrInvalidInput},
 		{name: "lỗi - status không hợp lệ", filter: Filter{Status: Status("Unknown")}, wantErrIs: ErrInvalidInput},
 	}
@@ -35,11 +35,13 @@ func TestFilter_Validate(t *testing.T) {
 
 func TestFilter_Match(t *testing.T) {
 	task := Task{
-		ID:      "2026.12.29.001",
-		Date:    "2026-12-29",
-		Module:  "Quản Lý Auth Service",
-		Summary: "Sửa lỗi token",
-		Status:  StatusInProgress,
+		ID:         "2026.12.29.001",
+		Date:       "2026-12-29",
+		Requester:  "Nguyễn Thị Hằng",
+		Department: "Phòng Kế Toán Tổng Hợp",
+		Module:     "Quản Lý Auth Service",
+		Summary:    "Sửa lỗi token",
+		Status:     StatusInProgress,
 	}
 
 	tests := []struct {
@@ -55,7 +57,11 @@ func TestFilter_Match(t *testing.T) {
 		{name: "khớp module chuỗi con tiếng Anh không phân biệt hoa thường", filter: Filter{Module: "  auth  "}, want: true},
 		{name: "khớp module chuỗi con tiếng Việt không phân biệt hoa thường", filter: Filter{Module: "quản lý"}, want: true},
 		{name: "không khớp module", filter: Filter{Module: "Billing"}, want: false},
-		{name: "kết hợp AND đúng cả 3", filter: Filter{Date: "2026-12-29", Status: StatusInProgress, Module: "SERVICE"}, want: true},
+		{name: "khớp người yêu cầu tiếng Việt không phân biệt hoa thường", filter: Filter{Requester: "  thị hằng "}, want: true},
+		{name: "không khớp người yêu cầu", filter: Filter{Requester: "Minh"}, want: false},
+		{name: "khớp phòng ban tiếng Việt không phân biệt hoa thường", filter: Filter{Department: "KẾ TOÁN"}, want: true},
+		{name: "không khớp phòng ban", filter: Filter{Department: "Nhân sự"}, want: false},
+		{name: "kết hợp AND đúng cả 5 tiêu chí", filter: Filter{Date: "2026-12-29", Requester: "nguyễn", Department: "tổng hợp", Status: StatusInProgress, Module: "SERVICE"}, want: true},
 		{name: "kết hợp AND sai 1 tiêu chí", filter: Filter{Date: "2026-12-29", Status: StatusDone, Module: "auth"}, want: false},
 	}
 

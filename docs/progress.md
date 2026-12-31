@@ -2,7 +2,7 @@
 
 Cập nhật sau mỗi bước hoàn thành.
 
-## Tổng quan 9 phần
+## Tổng quan Giai đoạn 1 (`v1.0.0` — Phần 1 → 9)
 
 | Phần | Nội dung | Trạng thái | Ghi chú / Checkpoint |
 | :--- | :--- | :---: | :--- |
@@ -14,7 +14,18 @@ Cập nhật sau mỗi bước hoàn thành.
 | **Phần 6** | Giao diện Web (`internal/web`) | **Hoàn thành** | Đã merge PR `#4` (`feat/web` → `main`), CI xanh |
 | **Phần 7** | Export Excel `.xlsx` (`internal/export`) | **Hoàn thành** | Đã merge PR `#5` (`feat/export` → `main`), CI xanh |
 | **Phần 8** | Sẵn sàng vận hành (`cmd/server/main.go`) | **Hoàn thành** | Đã push `main`, CI xanh, gắn tag `v1.0.0-rc1` |
-| **Phần 9** | Deploy lên Render Free + Turso Free | **Hoàn thành** | Live tại `https://todo-maker.onrender.com` + Turso Singapore; đã xác minh `PROD-01..06` (gồm chặn `429` khi giả mạo `X-Forwarded-For`); sẵn sàng gắn tag `v1.0.0` |
+| **Phần 9** | Deploy lên Render Free + Turso Free | **Hoàn thành** | Live tại `https://todo-maker.onrender.com` + Turso Singapore; bổ sung flash cookie 1 lần, SSE live update, tối ưu mobile |
+
+## Tổng quan Giai đoạn 2 (`v2.0.0` — Phần 10 → 13, phát triển trên nhánh `v2`)
+
+> **Quy tắc nhánh & deploy:** Tắt auto-deploy trên Render trước khi bắt đầu; dọn các nhánh cũ đã merge vào `main`, làm toàn bộ Phần 10 → 13 trên **1 nhánh `v2` duy nhất** (mỗi bước commit + push `v2` kiểm tra CI xanh); chỉ merge `v2` → `main` và deploy thủ công ở Phần 13 sau khi test migration `002` trên bản sao lưu Turso.
+
+| Phần | Nội dung | Trạng thái | Ghi chú / Checkpoint |
+| :--- | :--- | :---: | :--- |
+| **Phần 10** | Thêm trường `Người yêu cầu` & `Phòng ban` (cạnh cột `Date`) | **Hoàn thành** | Nhánh `v2`: Xong Bước 10.1 (Model, Migration `002`, Storage, Service) & Bước 10.2 (Web 10 cột + lọc + Export `.xlsx` 10 cột) |
+| **Phần 11** | `File đính kèm` kiểu Microsoft Teams (≤5 MiB/tệp, ≤5 tệp/việc) | **Hoàn thành** | Nhánh `v2`: Xong **11.1** (Model/Validator + lưu nguyên tử 1-tx + Turso 5 MiB PASS 5.83s), **11.2** (Service RBAC + `26 MiB` multipart + timeout + `GET /attachments/{id}`), & **11.3** (UI thẻ Teams, `DataTransfer`, đánh dấu xóa hoàn tác, Lightbox) |
+| **Phần 12** | Dashboard thống kê theo `Module` & `Status` (riêng `admin`) | **Hoàn thành** | Nhánh `v2`: Xong **12.1** (`DashboardStats` + Service RBAC) & **12.2** (`/admin/dashboard` KPI, thanh tiến độ thuần CSS, ma trận `Module × Status` + `httptest`) |
+| **Phần 13** | Nâng cấp UI Business Task App & Deploy `v2.0.0` | **Đang làm (xong code & test tự động)** | Hoàn thiện UI Business Task App + đủ 100% test tự động từ `test_case_todo_app_v2.xlsx`; chờ test thủ công local, dump/restore Turso + test migration `002`, merge `v2` → `main`, deploy thủ công & tag `v2.0.0` |
 
 ---
 
@@ -98,3 +109,57 @@ Cập nhật sau mỗi bước hoàn thành.
   * Tạo DB Turso production (`todo-prod`, Singapore) và triển khai Web Service trên Render Free (Singapore) tại `https://todo-maker.onrender.com`, tạo `admin` qua `-create-admin`.
   * Kiểm tra thực tế **PROD-05** (giả mạo `X-Forwarded-For` trên Render) phát hiện Render xoay vòng IP load balancer nội bộ ở cuối `X-Forwarded-For` → nâng cấp `auth.ClientIP` ưu tiên `CF-Connecting-IP` / `True-Client-IP` khi `APP_TRUST_PROXY=true` và kiểm chứng trực tiếp trên Render trả `HTTP 429` trong ~600ms (chặn trước PBKDF2!).
 * **GitHub Checkpoint:** Push cập nhật `docs/` lên `main`, xác nhận CI xanh và gắn tag phát hành chính thức **`v1.0.0`**.
+
+---
+
+## Nhật ký Giai đoạn 2 (`v2.0.0` — nhánh `v2`)
+
+### Phần 10: Bổ sung trường `Người yêu cầu` & `Phòng ban` — Hoàn thành
+* **Bước 10.1 (Hoàn thành):**
+  * Cập nhật `internal/model/task.go` & `task_test.go`: thêm `Task.Requester` (`json:"requester"`) và `Task.Department` (`json:"department"`) ngay sau `Date` (cho phép trống).
+  * Cập nhật `internal/model/filter.go` & `filter_test.go`: bổ sung lọc tùy chọn `Requester` và `Department` theo chuỗi con tiếng Việt không phân biệt hoa thường kết hợp `AND` (`coverage: 100.0%`).
+  * Tạo migration `internal/storage/migrations/002_requester_department_attachments.sql`: thêm cột `requester`, `department` (`TEXT NOT NULL DEFAULT ''`) vào `tasks`, tạo bảng `task_attachments` (`ON DELETE CASCADE`) và index `idx_task_attachments_task_id`.
+  * Cập nhật `internal/storage/sqlite_storage.go`, `db_test.go`, `sqlite_storage_test.go`, `turso_test.go`: lưu/đọc/sửa/lọc `requester` & `department`, bổ sung test nâng cấp trực tiếp từ `001 → 002` trên DB đã có task cũ (`TestMigrate_Upgrade001To002PreservesExistingTasks`, không mất dữ liệu).
+  * Cập nhật `internal/service/task_service.go` & `task_service_test.go`: cắt khoảng trắng đầu/cuối cho `Requester` & `Department` ở `Add`/`Update` và kiểm thử đầy đủ (`coverage: 97.5%`).
+* **Bước 10.2 (Hoàn thành):**
+  * Cập nhật `internal/web/handlers.go`, `tasks_list.html`, `task_form.html`, `task_detail.html`, `style.css`: hiển thị 2 cột **`Người yêu cầu`** và **`Phòng ban`** ngay sau cột `Date`, bổ sung 2 ô nhập trong form Thêm/Sửa (lưới 3 cột gọn gàng) và 2 ô lọc tiếng Việt (tự truyền vào link Xuất Excel).
+  * Cập nhật `internal/export/xlsx.go` & `xlsx_test.go`: xuất đủ 10 cột (`A`..`J`, có `Người yêu cầu` & `Phòng ban` ngay sau `Date`, `coverage: 80.0%`).
+  * Bổ sung kiểm thử `httptest` trong `middleware_test.go` & `server_test.go` kiểm tra đúng thứ tự 10 cột, CRUD + lọc tiếng Việt + xuất Excel (`coverage: 79.5%`).
+* **GitHub Checkpoint:** Đã commit + push Phần 10 lên nhánh `v2` và CI xanh.
+
+### Phần 11: File đính kèm (`File đính kèm`) kiểu Microsoft Teams — Hoàn thành
+* **Bước 11.1 (Hoàn thành):**
+  * Cập nhật `internal/model/errors.go`: thêm `ErrFileTooLarge`, `ErrUnsupportedFileType`, `ErrTooManyAttachments`.
+  * Tạo `internal/model/attachment.go` & `attachment_test.go`: struct `Attachment` (`Data` gắn `json:"-"`), `MaxAttachmentSize = 5 MiB`, `MaxAttachmentsPerTask = 5`, `SanitizeFilename`, và `ValidateAttachment` kiểm tra chặt cả phần mở rộng lẫn magic bytes (`PNG`, `JPEG`, `PDF`, `DOC`/`XLS` OLE2, `DOCX` chứa `word/document.xml`, `XLSX` chứa `xl/workbook.xml`; chặn mọi tệp giả mạo đuôi và cấm SVG/HTML/JS/EXE/SH; `coverage: 98.7%`).
+  * Cập nhật `internal/storage/storage.go`, `sqlite_storage.go`, tạo `attachment_storage.go` & `attachment_storage_test.go`: giao diện `AttachmentStorage` với `AddWithAttachments`, `UpdateWithAttachments` (lưu nguyên tử trong 1 transaction, kiểm tra toàn bộ tệp trước khi ghi, chống xóa chéo tệp của việc khác, giữ giới hạn 5 tệp/việc, tăng `version` & rollback khi gặp lỗi/`ErrConflict`), `ListAttachments` & `CountAttachmentsByTask` (không đọc cột `data` BLOB), `GetAttachment` (`coverage: 83.1%`).
+  * Mở rộng `internal/storage/turso_test.go`: đã chạy `TestTursoIntegration` **PASS (5.83s)** trên database Turso thật (`todo-test`, Singapore), xác minh migration `002`, lưu/đọc chính xác từng byte tệp PDF **đúng 5 MiB** và `ON DELETE CASCADE` hoạt động ổn định trên cloud.
+* **Bước 11.2 (Hoàn thành):**
+  * Cập nhật `internal/service/task_service.go` & `task_service_test.go`: thêm `AddWithAttachments`, `UpdateWithAttachments`, `ListAttachments`, `GetAttachment`, `CountAttachmentsByTask` với kiểm tra RBAC (`CanAdd`, `CanModify`, `canRead`), validate tệp và audit log (`attachments_added`, `attachments_removed`; `coverage: 89.6%`).
+  * Cập nhật `cmd/server/main.go` & `main_test.go`: giữ `1 MiB` cho route thường, nâng riêng `26 MiB` cho `multipart/form-data` tại `/tasks` & `/tasks/{id}/edit`, cập nhật CSP thêm `img-src 'self' blob:`, kiểm chứng SSE vẫn chạy ổn qua toàn bộ middleware & timeouts.
+  * Cập nhật `internal/web/server.go`, `templates.go`, `handlers.go` & `server_test.go`: `POST /tasks` & `POST /tasks/{id}/edit` hỗ trợ cả `multipart/form-data` (kèm `io.LimitReader`, `remove_attachment`, nới timeout bằng `http.ResponseController`) lẫn `application/x-www-form-urlencoded`; thêm `GET /attachments/{id}` (`inline` cho PNG/JPEG/PDF, `attachment` cho Word/Excel & `?download=1`, `nosniff`, RFC 5987 filename tiếng Việt; `coverage: 78.5%`).
+* **Bước 11.3 (Hoàn thành):**
+  * Cập nhật `internal/web/templates/task_form.html`, `task_detail.html`, `tasks_list.html`, `layout.html`, `templates.go`: bổ sung form `enctype="multipart/form-data"` kèm khu vực kéo-thả & danh sách **thẻ tệp đính kèm kiểu Microsoft Teams** (biểu tượng màu theo `PDF`/`DOC`/`XLS`/`IMG`, ảnh thu nhỏ PNG/JPEG, nút `×` đánh dấu xóa có thể hoàn tác cho tệp đã lưu, xem trực tiếp PDF/ảnh & tải xuống ở trang Chi tiết, hộp thoại Lightbox phóng to ảnh, huy hiệu số tệp đính kèm trên bảng Danh sách; hoàn toàn không dùng inline style/script để tuân thủ CSP).
+  * Cập nhật `internal/web/static/app.js` & `style.css`: cộng dồn tệp qua nhiều lần chọn bằng `DataTransfer`, xem trước ảnh vừa chọn qua `URL.createObjectURL` (tự giải phóng bộ nhớ `revokeObjectURL`), pre-validate định dạng/dung lượng/số lượng, hoàn tác đánh dấu xóa, và Lightbox hỗ trợ phím `Esc`/bấm nền đóng.
+  * Bổ sung test giao diện & kiểm tra không vi phạm CSP trong `middleware_test.go` và `server_test.go`.
+* **GitHub Checkpoint:** Đã commit + push trọn gói Phần 11 lên nhánh `v2` (`9ce6aa5`) và CI xanh.
+
+### Phần 12: Dashboard thống kê cho `admin` (`/admin/dashboard`) — Hoàn thành
+* **Bước 12.1 (Hoàn thành):**
+  * Tạo `internal/model/dashboard.go` & `dashboard_test.go`: định nghĩa `DashboardStats`, `StatusSummary`, `ModuleStatusRow`, `UncategorizedModule` (`"Chưa phân loại"`), và hàm thuần túy `BuildDashboardStats(tasks)` tổng hợp KPI, phân bổ 6 trạng thái, gom nhóm Module tiếng Việt không phân biệt hoa thường (xếp giảm dần theo tổng, nhóm trống xếp cuối), tổng số Module & Phòng ban và tỷ lệ hoàn thành (`%`).
+  * Cập nhật `internal/service/task_service.go` & `task_service_test.go`: thêm `TaskService.Dashboard(ctx, actor)` bắt buộc kiểm tra `model.CanManageUsers(actor)` (chỉ `admin`, chặn `viewer`/`member`/user bị khóa bằng `model.ErrForbidden` + ghi log cảnh báo).
+* **Bước 12.2 (Hoàn thành):**
+  * Đăng ký route `GET /admin/dashboard` bọc `withAdmin` trong `internal/web/server.go`, thêm `handleDashboard` trong `handlers.go`, thêm helper `queryEscape`/`formatPct` trong `templates.go` và liên kết **Dashboard** chỉ hiển thị cho `admin` trên `layout.html`.
+  * Tạo `internal/web/templates/dashboard.html` & kiểu dáng trong `style.css`: hàng 5 thẻ KPI tóm tắt, khối phân bổ theo `Status` dùng `<progress>` thuần CSS (0 inline style, tuân thủ CSP chặt), và bảng ma trận **`Module × Status`** (bấm Module hoặc từng ô số liệu lọc thẳng sang `/tasks?...`).
+  * Bổ sung kiểm thử `dashboard.html` trong `middleware_test.go` và `TestWeb_AdminDashboardAccessAndStats` trong `server_test.go` (`303` chưa đăng nhập, `403` cho `viewer`/`member`, `200` + số liệu & link lọc cho `admin`).
+* **GitHub Checkpoint:** Đã commit + push trọn gói Phần 12 lên nhánh `v2` (`90d1442`) và CI xanh.
+
+### Phần 13: Hoàn thiện Business Task App & Chuẩn bị Deploy `v2.0.0` — Đang thực hiện
+* **Bước 13.1 — Tinh chỉnh UI Business Task App & Phủ 100% Test Case tự động `v2` (Hoàn thành):**
+  * Tinh chỉnh giao diện kiểu Todoist/ClickUp + Google Drive trong `layout.html`, `tasks_list.html`, `task_form.html`, `task_detail.html`, `dashboard.html`, `templates.go`, `handlers*.go`, `static/*.js`, `static/*.css`: highlight tab đang mở (`.nav-link-active`), thay icon tệp gọn đẹp, thu gọn nút **Thêm tệp** trong form và mở hộp thoại kéo-thả giữa màn hình kiểu Google Drive (`#att-upload-modal`), bộ chọn lịch tiếng Việt `DD / MM / YYYY` (`datepicker.js`), tăng cỡ khung xem trước ảnh (`220px` gallery ở trang Chi tiết + `60px` thumbnail bấm phóng to cả ảnh mới chọn + Lightbox cỡ lớn `1320px/95vw` kèm nút zoom `100%`), tinh gọn bảng Danh sách (ẩn cột `ID` trên bảng web — vẫn giữ trong trang Chi tiết & Excel 10 cột, bỏ khung màu thừa và giảm đậm để dễ đọc) không bị cắt ngang trên Full HD, bỏ dòng phụ thừa trên Dashboard, và vá bố cục responsive cho điện thoại.
+  * Tái cấu trúc mã nguồn (Refactor) cho dễ đọc và dễ bảo trì: tách `app.js` (845 dòng) → 4 module JS độc lập (`app.js`, `attachments.js`, `lightbox.js`, `datepicker.js`); tách `style.css` (2.263 dòng) → 3 stylesheet (`style.css`, `components.css`, `dashboard.css`); tách `internal/web/handlers.go` (868 dòng) → 5 file theo nghiệp vụ (`handlers.go`, `handlers_auth.go`, `handlers_tasks.go`, `handlers_attachments.go`, `handlers_admin.go`, gom trùng lặp `taskFromValues` & `readMultipartAttachments`); tách `internal/auth/auth.go` (681 dòng) → `auth.go` + `users.go` (gom trùng lặp `ensureNotLastActiveAdminTx`). Toàn bộ file Go và JS không còn file nào vượt 360 dòng.
+  * Rà soát toàn bộ 42 test case `v2` trong `test_case_todo_app_v2.xlsx` và bổ sung đủ 100% test tự động + vá kiểm toán tổng thể (chuyển `README.md` về UTF-8 không BOM, kiểm tra `CanModify` trước khi đọc multipart 26 MiB, chia lô `CountAttachmentsByTask` tối đa 200 ID, giữ đồng bộ `DataTransfer` khi bấm Cancel & khóa nút Lưu khi đang upload).
+  * Cập nhật `README.md`, `docs/progress.md`, `docs/structure.md`.
+* **Bước tiếp theo (trước khi merge `v2` → `main` & deploy Render):**
+  1. Kiểm thử thủ công cục bộ (`go run ./cmd/server`) toàn bộ các mục `"Thủ công"` (`FLD-04`, `FILE-09..11`, `FILE-13..14`, `DASH-07..08`, `V2-02..03`, `V2-05`) và `docker build` (`BLD-04`).
+  2. Sao lưu Turso production (`turso db shell <db> .dump`), khôi phục vào DB thử nghiệm và chạy thử migration `002` (`V2-06`).
+  3. Sau khi tất cả đạt, mở PR merge `v2` → `main`, deploy thủ công lên Render, kiểm chứng `FILE-06`, `V2-07`, `V2-08` và gắn tag **`v2.0.0`**.

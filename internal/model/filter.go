@@ -9,9 +9,11 @@ import (
 // Filter chứa các tiêu chí lọc công việc.
 // Các tiêu chí kết hợp theo logic AND; tiêu chí để trống sẽ được bỏ qua.
 type Filter struct {
-	Date   string
-	Status Status
-	Module string
+	Date       string
+	Requester  string
+	Department string
+	Status     Status
+	Module     string
 }
 
 // Validate kiểm tra định dạng của các tiêu chí lọc nếu người dùng có truyền vào.
@@ -39,6 +41,18 @@ func (f Filter) Match(t Task) bool {
 
 	if s := Status(strings.TrimSpace(string(f.Status))); s != "" && t.Status != s {
 		return false
+	}
+
+	if r := strings.TrimSpace(f.Requester); r != "" {
+		if !strings.Contains(strings.ToLower(t.Requester), strings.ToLower(r)) {
+			return false
+		}
+	}
+
+	if dep := strings.TrimSpace(f.Department); dep != "" {
+		if !strings.Contains(strings.ToLower(t.Department), strings.ToLower(dep)) {
+			return false
+		}
 	}
 
 	if m := strings.TrimSpace(f.Module); m != "" {

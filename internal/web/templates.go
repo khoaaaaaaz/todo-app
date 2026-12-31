@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"todo-app/internal/model"
@@ -26,16 +27,18 @@ var templatePages = []string{
 	"task_delete.html",
 	"change_password.html",
 	"users.html",
+	"dashboard.html",
 	"error.html",
 }
 
 type pageBase struct {
-	Title   string
-	User    model.User
-	HasUser bool
-	Compact bool
-	Flash   string
-	Error   string
+	Title     string
+	ActiveNav string
+	User      model.User
+	HasUser   bool
+	Compact   bool
+	Flash     string
+	Error     string
 }
 
 type loginPageData struct {
@@ -45,28 +48,37 @@ type loginPageData struct {
 
 type tasksListPageData struct {
 	pageBase
-	Tasks     []model.Task
-	Filter    model.Filter
-	Statuses  []model.Status
-	ExportURL string
+	Tasks            []model.Task
+	AttachmentCounts map[string]int
+	Filter           model.Filter
+	Statuses         []model.Status
+	ExportURL        string
 }
 
 type taskDetailPageData struct {
 	pageBase
-	Task model.Task
+	Task        model.Task
+	Attachments []model.Attachment
 }
 
 type taskFormPageData struct {
 	pageBase
-	Task     model.Task
-	Statuses []model.Status
-	IsEdit   bool
+	Task        model.Task
+	Attachments []model.Attachment
+	Statuses    []model.Status
+	IsEdit      bool
 }
 
 type usersPageData struct {
 	pageBase
 	Users []model.User
 	Roles []model.Role
+}
+
+type dashboardPageData struct {
+	pageBase
+	Stats    model.DashboardStats
+	Statuses []model.Status
 }
 
 type errorPageData struct {
@@ -87,6 +99,9 @@ func newTemplateRenderer(logger *slog.Logger) (*templateRenderer, error) {
 		"truncateRunes":  truncateRunes,
 		"initial":        initial,
 		"statusClass":    statusClass,
+		"attIconClass":   attIconClass,
+		"taskFilterURL":  taskFilterURL,
+		"formatPct":      formatPct,
 		"canAdd":         model.CanAdd,
 		"canModify":      model.CanModify,
 		"canManageUsers": model.CanManageUsers,
@@ -147,6 +162,45 @@ func initial(s string) string {
 		return string(r)
 	}
 	return "?"
+}
+
+func taskFilterURL(module string, status any) string {
+	v := url.Values{}
+	if m := strings.TrimSpace(module); m != "" {
+		v.Set("module", m)
+	}
+	if s := strings.TrimSpace(fmt.Sprint(status)); s != "" {
+		v.Set("status", s)
+	}
+	if encoded := v.Encode(); encoded != "" {
+		return "/tasks?" + strings.ReplaceAll(encoded, "+", "%20")
+	}
+	return "/tasks"
+}
+
+func formatPct(v float64) string {
+	if v <= 0 {
+		return "0%"
+	}
+	if v == float64(int(v)) {
+		return fmt.Sprintf("%.0f%%", v)
+	}
+	return fmt.Sprintf("%.1f%%", v)
+}
+
+func attIconClass(badge string) string {
+	switch badge {
+	case "PDF":
+		return "att-icon-pdf"
+	case "DOC":
+		return "att-icon-doc"
+	case "XLS":
+		return "att-icon-xls"
+	case "IMG":
+		return "att-icon-img"
+	default:
+		return "att-icon-file"
+	}
 }
 
 func statusClass(st model.Status) string {

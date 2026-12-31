@@ -1,4 +1,5 @@
 (function () {
+  // Cập nhật trực tiếp danh sách công việc qua Server-Sent Events (SSE)
   const root = document.getElementById("tasks-live-root");
   if (!root || typeof window.EventSource === "undefined") {
     return;

@@ -78,7 +78,7 @@ h2 {
 }
 
 .topbar-inner {
-  max-width: 1240px;
+  max-width: 1520px;
   min-height: var(--topbar-h);
   margin: 0 auto;
   padding: 0.5rem 1.5rem;
@@ -139,6 +139,17 @@ h2 {
   color: var(--text);
 }
 
+.nav-link-active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.nav-link-active:hover {
+  background: #e0e7ff;
+  color: var(--primary-hover);
+}
+
 .nav-divider {
   width: 1px;
   height: 24px;
@@ -187,7 +198,7 @@ h2 {
 
 /* ---------- Bố cục ---------- */
 .container {
-  max-width: 1240px;
+  max-width: 1520px;
   margin: 0 auto;
   padding: 2rem 1.5rem 3rem;
 }
@@ -217,9 +228,10 @@ h2 {
 
 .card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem 0.75rem;
   padding: 1rem 1.5rem;
   border-bottom: 1px solid var(--border);
 }
@@ -457,6 +469,10 @@ h2 {
   align-items: start;
 }
 
+.form-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .form-group {
   margin-bottom: 1.15rem;
 }
@@ -539,13 +555,17 @@ textarea {
 /* ---------- Bộ lọc ---------- */
 .filter-form {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-  gap: 1rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem 1rem;
   align-items: end;
 }
 
 .filter-form .form-group {
   margin-bottom: 0;
+}
+
+.filter-form .filter-actions {
+  justify-content: flex-start;
 }
 
 .filter-form .filter-actions .btn {
@@ -567,16 +587,26 @@ table {
 th,
 td {
   text-align: left;
-  padding: 0.85rem 1rem;
+  padding: 0.88rem 0.62rem;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
 
+th:first-child,
+td:first-child {
+  padding-left: 1rem;
+}
+
+th:last-child,
+td:last-child {
+  padding-right: 1rem;
+}
+
 th {
   background: var(--surface-2);
-  color: var(--muted);
-  font-size: 0.82rem;
-  font-weight: 600;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -587,20 +617,48 @@ tbody tr {
 }
 
 tbody tr:hover {
-  background: #fafbff;
+  background: #f5f7ff;
 }
 
 tbody tr:last-child td {
   border-bottom: none;
 }
 
-td.cell-summary {
-  min-width: 170px;
+td.cell-date,
+td.cell-updated {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
+td.cell-requester {
+  min-width: 105px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+td.cell-dept {
+  min-width: 98px;
+  color: var(--text);
+}
+
+td.cell-module {
+  min-width: 92px;
+  color: var(--text);
+}
+
+td.cell-summary {
+  min-width: 155px;
+}
+
+td.cell-summary a.summary-link,
 td.cell-summary a {
   color: var(--text);
-  font-weight: 600;
+  font-size: 0.95rem;
+  font-weight: 400;
+  line-height: 1.4;
 }
 
 td.cell-summary a:hover {
@@ -609,7 +667,15 @@ td.cell-summary a:hover {
 
 td.cell-detail {
   color: var(--muted);
-  min-width: 200px;
+  font-size: 0.88rem;
+  min-width: 140px;
+  max-width: 240px;
+}
+
+td.cell-pic {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 th.cell-actions,
@@ -621,7 +687,11 @@ td.cell-actions {
 td.cell-actions .actions {
   justify-content: flex-end;
   flex-wrap: nowrap;
-  gap: 0.25rem;
+  gap: 0.15rem;
+}
+
+td.cell-actions .btn-sm {
+  padding: 0.35rem 0.55rem;
 }
 
 .mono {
@@ -631,36 +701,33 @@ td.cell-actions .actions {
   white-space: nowrap;
 }
 
-.id-link {
-  font-weight: 600;
-}
-
 /* ---------- Huy hiệu ---------- */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.25rem 0.65rem;
+  gap: 0.38rem;
+  padding: 0.3rem 0.72rem;
   border-radius: 999px;
-  font-size: 0.82rem;
-  font-weight: 600;
+  font-size: 0.85rem;
+  font-weight: 700;
   white-space: nowrap;
+  border: 1px solid transparent;
 }
 
 .badge::before {
   content: "";
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: currentColor;
 }
 
-.status-new { background: #dbeafe; color: #1d4ed8; }
-.status-in-progress { background: #fef3c7; color: #b45309; }
-.status-waiting { background: #ede9fe; color: #6d28d9; }
-.status-pending { background: #ffedd5; color: #c2410c; }
-.status-done { background: #dcfce7; color: #15803d; }
-.status-cancel { background: #f1f5f9; color: #475569; }
+.status-new { background: #dbeafe; border-color: #93c5fd; color: #1d4ed8; }
+.status-in-progress { background: #fef3c7; border-color: #fcd34d; color: #b45309; }
+.status-waiting { background: #ede9fe; border-color: #c4b5fd; color: #6d28d9; }
+.status-pending { background: #ffedd5; border-color: #fdba74; color: #c2410c; }
+.status-done { background: #dcfce7; border-color: #86efac; color: #15803d; }
+.status-cancel { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
 .badge-disabled { background: #fee2e2; color: #b91c1c; }
 .badge-active { background: #dcfce7; color: #15803d; }
 .badge-role { background: var(--primary-soft); color: var(--primary); }
@@ -672,6 +739,10 @@ td.cell-actions .actions {
   grid-template-columns: minmax(0, 1fr) 320px;
   gap: 1.25rem;
   align-items: start;
+}
+
+.detail-main {
+  min-width: 0;
 }
 
 .detail-summary {
@@ -892,16 +963,24 @@ td.cell-actions .actions {
 
 /* ---------- Responsive ---------- */
 @media (max-width: 960px) {
+  .nav-divider {
+    display: none;
+  }
+
   .detail-layout {
     grid-template-columns: 1fr;
+  }
+
+  .form-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .filter-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .filter-form .filter-actions {
-    grid-column: 1 / -1;
+  .label-spacer {
+    display: none;
   }
 }
 
@@ -969,7 +1048,8 @@ td.cell-actions .actions {
     font-size: 16px;
   }
 
-  .form-grid {
+  .form-grid,
+  .form-grid-3 {
     grid-template-columns: 1fr;
   }
 
@@ -1013,6 +1093,16 @@ td.cell-actions .actions {
 
   th,
   td {
-    padding: 0.65rem 0.7rem;
+    padding: 0.65rem 0.6rem;
+  }
+
+  th:first-child,
+  td:first-child {
+    padding-left: 0.85rem;
+  }
+
+  th:last-child,
+  td:last-child {
+    padding-right: 0.85rem;
   }
 }

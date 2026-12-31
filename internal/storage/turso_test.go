@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -21,7 +22,7 @@ func TestTursoIntegration(t *testing.T) {
 		t.Skip("bỏ qua test Turso: chưa đặt APP_TEST_DB_URL và APP_TEST_DB_AUTH_TOKEN")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
 	db, err := OpenDB(ctx, config.Config{
@@ -62,6 +63,8 @@ func TestTursoIntegration(t *testing.T) {
 	// 1. Add
 	t1, err := store.Add(ctx, model.Task{
 		Date:        testDate,
+		Requester:   "Nguyễn Thị Hằng",
+		Department:  "Phòng Kế Toán",
 		Module:      "Quản Lý Turso",
 		Summary:     "Kiểm tra thêm việc trên cloud",
 		Detail:      "Dữ liệu thử nghiệm tích hợp",
@@ -110,16 +113,18 @@ func TestTursoIntegration(t *testing.T) {
 		t.Fatalf("List(Date) sai thứ tự hoặc số lượng: %+v", listed)
 	}
 
-	vnListed, err := store.List(ctx, model.Filter{Date: testDate, Module: "quản lý"})
+	vnListed, err := store.List(ctx, model.Filter{Date: testDate, Requester: "hằng", Department: "kế toán", Module: "quản lý"})
 	if err != nil {
-		t.Fatalf("List(Module tiếng Việt) trên Turso lỗi = %v", err)
+		t.Fatalf("List(tiếng Việt) trên Turso lỗi = %v", err)
 	}
 	if len(vnListed) != 1 || vnListed[0].ID != t1.ID {
-		t.Errorf("List(Module='quản lý') trên Turso = %+v; mong muốn chỉ có %q", vnListed, t1.ID)
+		t.Errorf("List(tiếng Việt) trên Turso = %+v; mong muốn chỉ có %q", vnListed, t1.ID)
 	}
 
 	// 4. Update + Optimistic Locking (ErrConflict & ErrNotFound)
 	upd := t1
+	upd.Requester = "Trần Minh Quân"
+	upd.Department = "Phòng Vận Hành"
 	upd.Summary = "Đã cập nhật trên Turso"
 	upd.Status = model.StatusDone
 	if err := store.Update(ctx, upd); err != nil {
@@ -129,7 +134,7 @@ func TestTursoIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get() sau Update lỗi = %v", err)
 	}
-	if afterUpd.Version != 2 || afterUpd.Summary != "Đã cập nhật trên Turso" {
+	if afterUpd.Version != 2 || afterUpd.Summary != "Đã cập nhật trên Turso" || afterUpd.Requester != "Trần Minh Quân" || afterUpd.Department != "Phòng Vận Hành" {
 		t.Errorf("sau Update trên Turso không khớp: %+v", afterUpd)
 	}
 
@@ -162,5 +167,56 @@ func TestTursoIntegration(t *testing.T) {
 	}
 	if t3.ID != "2099.01.01.003" {
 		t.Errorf("ID việc 3 trên Turso = %q; mong muốn 2099.01.01.003", t3.ID)
+	}
+
+	// 6. Attachments trên Turso thật: kiểm tra tệp đúng giới hạn 5 MiB (5 * 1024 * 1024 byte) + ON DELETE CASCADE.
+	exact5MiBPDF := make([]byte, model.MaxAttachmentSize)
+	copy(exact5MiBPDF, "%PDF-1.4\n% Turso 5 MiB integration test\n")
+	for i := 64; i < len(exact5MiBPDF)-8; i++ {
+		exact5MiBPDF[i] = byte('A' + (i % 26))
+	}
+	copy(exact5MiBPDF[len(exact5MiBPDF)-7:], "\n%%EOF\n")
+
+	t4, err := store.AddWithAttachments(ctx, model.Task{
+		Date:        testDate,
+		Requester:   "Kiểm thử Turso",
+		Department:  "Phòng Kỹ Thuật",
+		Summary:     "Kiểm tra tệp đính kèm đúng 5 MiB trên Turso",
+		Status:      model.StatusNew,
+		UpdatedDate: testDate,
+		CreatedBy:   "khoa",
+	}, []model.Attachment{
+		{Filename: "turso_5mb.pdf", Data: exact5MiBPDF, UploadedBy: "khoa"},
+	})
+	if err != nil {
+		t.Fatalf("AddWithAttachments(5 MiB) trên Turso lỗi = %v", err)
+	}
+
+	atts, err := store.ListAttachments(ctx, t4.ID)
+	if err != nil {
+		t.Fatalf("ListAttachments() trên Turso lỗi = %v", err)
+	}
+	if len(atts) != 1 || atts[0].SizeBytes != model.MaxAttachmentSize || atts[0].Data != nil {
+		t.Fatalf("ListAttachments() trên Turso sai: %+v", atts)
+	}
+
+	downloaded, err := store.GetAttachment(ctx, atts[0].ID)
+	if err != nil {
+		t.Fatalf("GetAttachment(5 MiB) trên Turso lỗi = %v", err)
+	}
+	if !bytes.Equal(downloaded.Data, exact5MiBPDF) {
+		t.Errorf("nội dung tệp 5 MiB tải về từ Turso không khớp (got=%d bytes, want=%d bytes)", len(downloaded.Data), len(exact5MiBPDF))
+	}
+
+	counts, err := store.CountAttachmentsByTask(ctx, []string{t4.ID, t3.ID})
+	if err != nil || counts[t4.ID] != 1 || counts[t3.ID] != 0 {
+		t.Errorf("CountAttachmentsByTask() trên Turso = (%v, %v)", counts, err)
+	}
+
+	if err := store.Delete(ctx, t4.ID); err != nil {
+		t.Fatalf("Delete(%q) trên Turso lỗi = %v", t4.ID, err)
+	}
+	if _, err := store.GetAttachment(ctx, atts[0].ID); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("xóa task trên Turso phải cascade xóa attachment, nhận err = %v", err)
 	}
 }

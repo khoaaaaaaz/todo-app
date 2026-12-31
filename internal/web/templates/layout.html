@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} — Quản lý công việc</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/components.css">
+  <link rel="stylesheet" href="/static/dashboard.css">
 </head>
 <body>
   {{if .HasUser}}
@@ -17,11 +19,12 @@
         Todo App
       </a>
       <nav class="nav">
-        <a class="nav-link" href="/tasks">Danh sách</a>
+        <a class="nav-link{{if eq .ActiveNav "tasks"}} nav-link-active{{end}}" href="/tasks">Danh sách</a>
         {{if canManageUsers .User}}
-        <a class="nav-link" href="/admin/users">Quản lý người dùng</a>
+        <a class="nav-link{{if eq .ActiveNav "dashboard"}} nav-link-active{{end}}" href="/admin/dashboard">Dashboard</a>
+        <a class="nav-link{{if eq .ActiveNav "users"}} nav-link-active{{end}}" href="/admin/users">Quản lý người dùng</a>
         {{end}}
-        <a class="nav-link" href="/account/password">Đổi mật khẩu</a>
+        <a class="nav-link{{if eq .ActiveNav "password"}} nav-link-active{{end}}" href="/account/password">Đổi mật khẩu</a>
         <span class="nav-divider" aria-hidden="true"></span>
         <span class="user-pill">
           <span class="avatar" aria-hidden="true">{{initial .User.Username}}</span>
@@ -46,7 +49,26 @@
     {{template "content" .}}
   </main>
   {{if .HasUser}}
+  <div id="att-lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Xem ảnh đính kèm">
+    <div class="lightbox-backdrop" data-lightbox-close></div>
+    <div class="lightbox-dialog">
+      <div class="lightbox-header">
+        <span id="att-lightbox-title" class="lightbox-title"></span>
+        <div class="lightbox-actions">
+          <button type="button" id="att-lightbox-zoom" class="btn btn-sm">Phóng to 100%</button>
+          <a id="att-lightbox-download" class="btn btn-sm btn-primary" href="#">Tải xuống</a>
+          <button type="button" class="btn btn-sm btn-ghost lightbox-close" data-lightbox-close aria-label="Đóng">×</button>
+        </div>
+      </div>
+      <div id="att-lightbox-body" class="lightbox-body">
+        <img id="att-lightbox-img" src="" alt="">
+      </div>
+    </div>
+  </div>
   <script src="/static/app.js" defer></script>
+  <script src="/static/attachments.js" defer></script>
+  <script src="/static/lightbox.js" defer></script>
+  <script src="/static/datepicker.js" defer></script>
   {{end}}
 </body>
 </html>

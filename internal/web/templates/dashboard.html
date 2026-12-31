@@ -1,0 +1,128 @@
+{{define "content"}}
+<div class="page-header">
+  <div>
+    <h1>Dashboard thống kê</h1>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/tasks">Xem danh sách</a>
+    <a class="btn btn-primary" href="/tasks/new">+ Thêm công việc</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <a class="kpi-card kpi-total" href="/tasks">
+    <span class="kpi-label">Tổng yêu cầu</span>
+    <strong class="kpi-value">{{.Stats.TotalTasks}}</strong>
+    <span class="kpi-sub">{{.Stats.TotalModules}} module · {{.Stats.TotalDepartments}} phòng ban</span>
+  </a>
+  <a class="kpi-card kpi-active" href="{{taskFilterURL "" "In Progress"}}">
+    <span class="kpi-label">Đang xử lý</span>
+    <strong class="kpi-value">{{.Stats.ActiveCount}}</strong>
+    <span class="kpi-sub">{{.Stats.NewCount}} New · {{.Stats.InProgressCount}} In Progress</span>
+  </a>
+  <a class="kpi-card kpi-waiting" href="/tasks?status=Waiting">
+    <span class="kpi-label">Chờ / Tạm hoãn</span>
+    <strong class="kpi-value">{{.Stats.WaitingHoldCount}}</strong>
+    <span class="kpi-sub">{{.Stats.WaitingCount}} Waiting · {{.Stats.PendingCount}} Pending</span>
+  </a>
+  <a class="kpi-card kpi-done" href="/tasks?status=Done">
+    <span class="kpi-label">Hoàn thành</span>
+    <strong class="kpi-value">{{.Stats.DoneCount}}</strong>
+    <span class="kpi-sub">Tỷ lệ hoàn thành: {{formatPct .Stats.CompletionRatePct}}</span>
+  </a>
+  <a class="kpi-card kpi-cancel" href="/tasks?status=Cancel">
+    <span class="kpi-label">Đã hủy</span>
+    <strong class="kpi-value">{{.Stats.CancelCount}}</strong>
+    <span class="kpi-sub">Trạng thái Cancel</span>
+  </a>
+</div>
+
+<div class="card">
+  <div class="dash-card-head">
+    <h2>Phân bổ theo trạng thái (Status)</h2>
+    <span class="muted">Bấm vào từng trạng thái để lọc nhanh danh sách</span>
+  </div>
+  <div class="status-bar-list">
+    {{range .Stats.ByStatus}}
+    <a class="status-bar-row" href="{{taskFilterURL "" .Status}}">
+      <span class="status-bar-label"><span class="badge {{statusClass .Status}}">{{.Status}}</span></span>
+      <progress class="dash-progress {{statusClass .Status}}" value="{{.Percent}}" max="100" aria-label="{{.Status}} {{formatPct .Percent}}"></progress>
+      <span class="status-bar-num"><strong>{{.Count}}</strong> <span class="muted">({{formatPct .Percent}})</span></span>
+    </a>
+    {{end}}
+  </div>
+</div>
+
+<div class="card card-flush">
+  <div class="card-header">
+    <h2>Ma trận yêu cầu theo Module × Status</h2>
+    <span class="muted">{{len .Stats.ByModule}} nhóm module</span>
+  </div>
+  {{if .Stats.ByModule}}
+  <div class="table-wrap">
+    <table class="matrix-table">
+      <thead>
+        <tr>
+          <th>Module</th>
+          {{range .Statuses}}
+          <th class="num-col">{{.}}</th>
+          {{end}}
+          <th class="num-col">Tổng</th>
+          <th class="pct-col">Hoàn thành</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range $row := .Stats.ByModule}}
+        <tr>
+          <td class="matrix-module">
+            {{if $row.IsEmpty}}
+            <span class="empty-text">{{$row.Module}}</span>
+            {{else}}
+            <a class="matrix-module-link" href="{{taskFilterURL $row.Module ""}}">{{$row.Module}}</a>
+            {{end}}
+          </td>
+          {{range $st := $.Statuses}}
+          {{$cnt := $row.CountOf $st}}
+          <td class="num-col">
+            {{if eq $cnt 0}}
+            <span class="matrix-zero">0</span>
+            {{else if $row.IsEmpty}}
+            <span class="matrix-count">{{$cnt}}</span>
+            {{else}}
+            <a class="matrix-count-link" href="{{taskFilterURL $row.Module $st}}">{{$cnt}}</a>
+            {{end}}
+          </td>
+          {{end}}
+          <td class="num-col"><strong>{{$row.Total}}</strong></td>
+          <td class="pct-col">
+            <div class="matrix-pct">
+              <progress class="dash-progress dash-progress-sm status-done" value="{{$row.CompletionPct}}" max="100" aria-label="{{$row.Module}} hoàn thành {{formatPct $row.CompletionPct}}"></progress>
+              <span class="mono">{{formatPct $row.CompletionPct}}</span>
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th>Tổng cộng</th>
+          {{range .Stats.ByStatus}}
+          <th class="num-col">{{.Count}}</th>
+          {{end}}
+          <th class="num-col">{{.Stats.TotalTasks}}</th>
+          <th class="pct-col"><span class="mono">{{formatPct .Stats.CompletionRatePct}}</span></th>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {{else}}
+  <div class="empty-state">
+    <span class="empty-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-6"/></svg>
+    </span>
+    <h3>Chưa có dữ liệu thống kê</h3>
+    <p>Hãy thêm công việc đầu tiên để theo dõi tiến độ theo Module và Status.</p>
+  </div>
+  {{end}}
+</div>
+{{end}}
